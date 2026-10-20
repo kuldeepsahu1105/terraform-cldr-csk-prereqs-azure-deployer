@@ -1,0 +1,16 @@
+repos:
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.100.0
+    hooks:
+      - id: terraform_fmt
+      - id: terraform_validate
+      - id: terraform_docs
+        args:
+          - --hook-config=--path-to-file=README.md
+  - repo: local
+    hooks:
+      - id: repository-check
+        name: repository safety checks
+        entry: scripts/check-repository.sh
+        language: script
+        pass_filenames: false

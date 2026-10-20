@@ -1,0 +1,39 @@
+# Non-secret identifiers. Prefer ARM_* environment variables where supported.
+prefix                = "cskdev"
+location              = "eastus"
+azure_subscription_id = "00000000-0000-0000-0000-000000000000"
+azure_tenant_id       = "00000000-0000-0000-0000-000000000000"
+azure_client_id       = "00000000-0000-0000-0000-000000000000"
+
+# Never put azure_client_secret in this file. Use ARM_CLIENT_SECRET or:
+# export TF_VAR_azure_client_secret='<secret>'
+
+private_subnets = {
+  workers-1 = {
+    address_prefixes = ["10.42.1.0/24"]
+  }
+  workers-2 = {
+    address_prefixes = ["10.42.2.0/24"]
+  }
+}
+
+# Optional Azure-managed private egress.
+enable_nat_gateway = false
+
+# Optional administration path.
+create_azure_bastion = false
+create_admin_vm      = false
+# admin_ssh_public_key = "ssh-ed25519 AAAA..."
+
+# Optional downstream storage and DNS.
+create_storage_account  = false
+create_public_dns_zone  = false
+create_private_dns_zones = false
+
+# Optional downstream identity. Role assignment and secret creation remain off.
+create_workload_identity        = false
+workload_identity_role_names    = []
+create_workload_identity_secret = false
+
+# No hosted CCF API contract is assumed. See docs before enabling.
+enable_hosted_ccf_registration = false

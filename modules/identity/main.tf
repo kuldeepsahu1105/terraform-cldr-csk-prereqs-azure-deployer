@@ -1,0 +1,32 @@
+locals {
+  display_name = var.display_name != "" ? var.display_name : "${var.prefix}-csk-workload"
+}
+
+resource "azuread_application" "this" {
+  count = var.create_identity ? 1 : 0
+
+  display_name = local.display_name
+}
+
+resource "azuread_service_principal" "this" {
+  count = var.create_identity ? 1 : 0
+
+  client_id = azuread_application.this[0].client_id
+}
+
+resource "azuread_application_password" "this" {
+  count = var.create_identity && var.create_client_secret ? 1 : 0
+
+  application_id    = azuread_application.this[0].id
+  display_name      = "terraform-managed"
+  end_date_relative = var.secret_end_date_relative
+}
+
+resource "azurerm_role_assignment" "this" {
+  for_each = var.create_identity ? var.role_names : []
+
+  scope                = var.role_scope
+  role_definition_name = each.value
+  principal_id         = azuread_service_principal.this[0].object_id
+  principal_type       = "ServicePrincipal"
+}

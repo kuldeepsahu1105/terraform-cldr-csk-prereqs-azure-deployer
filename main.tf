@@ -1,0 +1,135 @@
+locals {
+  resource_group_name = var.resource_group_name != "" ? var.resource_group_name : "${var.prefix}-csk-prereqs-rg"
+  common_tags = merge({
+    ManagedBy   = "Terraform"
+    Owner       = var.owner
+    Environment = var.prefix
+    Workload    = "Cloudera-CSK-CCF-AWC"
+  }, var.tags)
+}
+
+resource "azurerm_resource_group" "this" {
+  count = var.create_resource_group ? 1 : 0
+
+  name     = local.resource_group_name
+  location = var.location
+  tags     = local.common_tags
+}
+
+data "azurerm_resource_group" "existing" {
+  count = var.create_resource_group ? 0 : 1
+
+  name = local.resource_group_name
+}
+
+locals {
+  resource_group = var.create_resource_group ? azurerm_resource_group.this[0] : data.azurerm_resource_group.existing[0]
+}
+
+module "network" {
+  source = "./modules/network"
+
+  prefix                            = var.prefix
+  location                          = local.resource_group.location
+  resource_group_name               = local.resource_group.name
+  create_vnet                       = var.create_vnet
+  vnet_name                         = var.vnet_name
+  existing_vnet_name                = var.existing_vnet_name
+  existing_vnet_resource_group_name = var.existing_vnet_resource_group_name != "" ? var.existing_vnet_resource_group_name : local.resource_group.name
+  vnet_address_space                = var.vnet_address_space
+  private_subnets                   = var.private_subnets
+  public_subnets                    = var.public_subnets
+  enable_nat_gateway                = var.enable_nat_gateway
+  nat_gateway_idle_timeout          = var.nat_gateway_idle_timeout_minutes
+  manage_nsg_associations           = var.manage_subnet_nsg_associations
+  private_inbound_rules             = var.private_inbound_rules
+  create_azure_bastion_subnet       = var.create_azure_bastion
+  azure_bastion_subnet_cidr         = var.azure_bastion_subnet_cidr
+  admin_source_cidrs                = var.admin_source_cidrs
+  tags                              = local.common_tags
+}
+
+module "admin" {
+  source = "./modules/admin"
+
+  prefix                 = var.prefix
+  location               = module.network.location
+  resource_group_name    = local.resource_group.name
+  create_azure_bastion   = var.create_azure_bastion
+  bastion_subnet_id      = module.network.azure_bastion_subnet_id
+  create_admin_vm        = var.create_admin_vm
+  admin_vm_subnet_id     = lookup(module.network.all_subnet_ids, var.admin_vm_subnet_key, "")
+  admin_vm_size          = var.admin_vm_size
+  admin_username         = var.admin_username
+  admin_ssh_public_key   = var.admin_ssh_public_key
+  create_admin_public_ip = var.admin_vm_public_ip
+  tags                   = local.common_tags
+}
+
+module "storage" {
+  source = "./modules/storage"
+
+  prefix                 = var.prefix
+  location               = local.resource_group.location
+  resource_group_name    = local.resource_group.name
+  subscription_id        = var.azure_subscription_id
+  create_storage_account = var.create_storage_account
+  storage_account_name   = var.storage_account_name
+  create_blob_container  = var.create_blob_container
+  blob_container_name    = var.blob_container_name
+  create_file_share      = var.create_file_share
+  file_share_quota_gb    = var.file_share_quota_gb
+  allowed_subnet_ids = [
+    for key in var.storage_allowed_subnet_keys : module.network.private_subnet_ids[key]
+  ]
+  tags = local.common_tags
+}
+
+module "dns" {
+  source = "./modules/dns"
+
+  prefix                          = var.prefix
+  resource_group_name             = local.resource_group.name
+  vnet_id                         = module.network.vnet_id
+  create_private_zones            = var.create_private_dns_zones
+  private_zone_names              = var.private_dns_zone_names
+  create_public_zone              = var.create_public_dns_zone
+  public_zone_name                = var.public_dns_zone_name
+  create_parent_delegation        = var.create_parent_dns_delegation
+  parent_zone_name                = var.parent_dns_zone_name
+  parent_zone_resource_group_name = var.parent_dns_resource_group_name
+  delegation_record_name          = var.delegation_record_name
+  tags                            = local.common_tags
+}
+
+module "identity" {
+  source = "./modules/identity"
+
+  prefix                   = var.prefix
+  create_identity          = var.create_workload_identity
+  display_name             = var.workload_identity_display_name
+  role_names               = var.workload_identity_role_names
+  role_scope               = var.workload_identity_scope != "" ? var.workload_identity_scope : local.resource_group.id
+  create_client_secret     = var.create_workload_identity_secret
+  secret_end_date_relative = var.workload_identity_secret_end_date_relative
+}
+
+module "hosted_ccf_registration" {
+  source = "./modules/hosted_ccf_registration"
+
+  enabled                   = var.enable_hosted_ccf_registration
+  mode                      = var.hosted_ccf_mode
+  ccf_base_url              = var.ccf_base_url
+  ccf_domain                = var.ccf_domain
+  robot_access_key          = var.ccf_robot_access_key
+  robot_secret_key          = var.ccf_robot_secret_key
+  cloud_credential_name     = var.ccf_cloud_credential_name
+  azure_client_id           = var.azure_client_id
+  azure_client_secret       = var.azure_client_secret
+  azure_tenant_id           = var.azure_tenant_id
+  azure_subscription_id     = var.azure_subscription_id
+  registration_path         = var.ccf_registration_path
+  registration_method       = var.ccf_registration_method
+  registration_headers_json = var.ccf_registration_headers_json
+  registration_payload_json = var.ccf_registration_payload_json
+}

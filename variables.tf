@@ -1,0 +1,559 @@
+variable "prefix" {
+  type        = string
+  description = "Lowercase deployment prefix used in resource names."
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{2,14}[a-z0-9]$", var.prefix))
+    error_message = "prefix must be 4-16 lowercase alphanumeric/hyphen characters, start with a letter, and end with an alphanumeric character."
+  }
+}
+
+variable "location" {
+  type        = string
+  description = "Azure region for resources."
+  default     = "eastus"
+}
+
+variable "owner" {
+  type        = string
+  description = "Owner tag applied to managed resources."
+  default     = "platform-team"
+}
+
+variable "tags" {
+  type        = map(string)
+  description = "Additional tags applied to managed resources."
+  default     = {}
+}
+
+variable "azure_subscription_id" {
+  type        = string
+  description = "Azure subscription ID used by the providers."
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F-]{36}$", var.azure_subscription_id))
+    error_message = "azure_subscription_id must be a UUID."
+  }
+}
+
+variable "azure_tenant_id" {
+  type        = string
+  description = "Microsoft Entra tenant ID used by the providers."
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F-]{36}$", var.azure_tenant_id))
+    error_message = "azure_tenant_id must be a UUID."
+  }
+}
+
+variable "azure_client_id" {
+  type        = string
+  description = "Microsoft Entra application/client ID used by the providers."
+
+  validation {
+    condition     = can(regex("^[0-9a-fA-F-]{36}$", var.azure_client_id))
+    error_message = "azure_client_id must be a UUID."
+  }
+}
+
+variable "azure_client_secret" {
+  type        = string
+  description = "Microsoft Entra client secret used by the providers. Prefer ARM_CLIENT_SECRET instead of a tfvars file."
+  sensitive   = true
+  default     = null
+  nullable    = true
+}
+
+variable "create_resource_group" {
+  type        = bool
+  description = "Create the resource group; otherwise reuse resource_group_name."
+  default     = true
+}
+
+variable "resource_group_name" {
+  type        = string
+  description = "Resource group to create or reuse. Empty uses <prefix>-csk-prereqs-rg when creating."
+  default     = ""
+
+  validation {
+    condition     = var.create_resource_group || length(trimspace(var.resource_group_name)) > 0
+    error_message = "resource_group_name is required when create_resource_group is false."
+  }
+}
+
+variable "create_vnet" {
+  type        = bool
+  description = "Create a VNet; otherwise reuse existing_vnet_name."
+  default     = true
+}
+
+variable "vnet_name" {
+  type        = string
+  description = "Created VNet name. Empty uses <prefix>-csk-vnet."
+  default     = ""
+}
+
+variable "existing_vnet_name" {
+  type        = string
+  description = "Existing VNet name when create_vnet is false."
+  default     = ""
+
+  validation {
+    condition     = var.create_vnet || length(trimspace(var.existing_vnet_name)) > 0
+    error_message = "existing_vnet_name is required when create_vnet is false."
+  }
+}
+
+variable "existing_vnet_resource_group_name" {
+  type        = string
+  description = "Resource group containing an existing VNet. Empty uses resource_group_name."
+  default     = ""
+}
+
+variable "vnet_address_space" {
+  type        = list(string)
+  description = "Address spaces for a created VNet."
+  default     = ["10.42.0.0/16"]
+
+  validation {
+    condition     = length(var.vnet_address_space) > 0 && alltrue([for cidr in var.vnet_address_space : can(cidrhost(cidr, 0))])
+    error_message = "vnet_address_space must contain valid CIDR blocks."
+  }
+}
+
+variable "private_subnets" {
+  type = map(object({
+    address_prefixes = optional(list(string), [])
+    existing_id      = optional(string, "")
+    service_endpoints = optional(list(string), [
+      "Microsoft.Storage"
+    ])
+    delegations = optional(list(object({
+      name    = string
+      service = string
+      actions = optional(list(string), [])
+    })), [])
+  }))
+  description = "Private subnets to create or reuse. Set exactly one of address_prefixes or existing_id per entry."
+  default = {
+    private-1 = {
+      address_prefixes = ["10.42.1.0/24"]
+    }
+    private-2 = {
+      address_prefixes = ["10.42.2.0/24"]
+    }
+  }
+
+  validation {
+    condition = length(var.private_subnets) > 0 && alltrue([
+      for subnet in values(var.private_subnets) :
+      (length(subnet.address_prefixes) > 0) != (length(trimspace(subnet.existing_id)) > 0) &&
+      alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))])
+    ])
+    error_message = "Each private subnet must set exactly one of address_prefixes or existing_id."
+  }
+}
+
+variable "public_subnets" {
+  type = map(object({
+    address_prefixes = optional(list(string), [])
+    existing_id      = optional(string, "")
+  }))
+  description = "Optional public subnets to create or reuse."
+  default     = {}
+
+  validation {
+    condition = alltrue([
+      for subnet in values(var.public_subnets) :
+      (length(subnet.address_prefixes) > 0) != (length(trimspace(subnet.existing_id)) > 0) &&
+      alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))])
+    ])
+    error_message = "Each public subnet must set exactly one of address_prefixes or existing_id."
+  }
+}
+
+variable "enable_nat_gateway" {
+  type        = bool
+  description = "Create a Standard NAT Gateway and attach it to all managed private subnets."
+  default     = false
+}
+
+variable "nat_gateway_idle_timeout_minutes" {
+  type        = number
+  description = "NAT Gateway TCP idle timeout."
+  default     = 10
+
+  validation {
+    condition     = var.nat_gateway_idle_timeout_minutes >= 4 && var.nat_gateway_idle_timeout_minutes <= 120
+    error_message = "nat_gateway_idle_timeout_minutes must be between 4 and 120."
+  }
+}
+
+variable "manage_subnet_nsg_associations" {
+  type        = bool
+  description = "Associate module-created NSGs with all configured subnets, including reused subnet IDs."
+  default     = true
+}
+
+variable "private_inbound_rules" {
+  type = list(object({
+    name                       = string
+    priority                   = number
+    access                     = optional(string, "Allow")
+    protocol                   = optional(string, "*")
+    source_port_range          = optional(string, "*")
+    destination_port_ranges    = list(string)
+    source_address_prefixes    = list(string)
+    destination_address_prefix = optional(string, "*")
+  }))
+  description = "Explicit inbound rules for the private subnet NSG."
+  default     = []
+
+  validation {
+    condition = (
+      length(distinct([for rule in var.private_inbound_rules : rule.priority])) == length(var.private_inbound_rules) &&
+      alltrue([
+        for rule in var.private_inbound_rules :
+        rule.priority >= 100 && rule.priority <= 4096 &&
+        length(rule.destination_port_ranges) > 0 &&
+        length(rule.source_address_prefixes) > 0
+      ])
+    )
+    error_message = "Private NSG priorities must be unique and between 100-4096; port and source lists must not be empty."
+  }
+}
+
+variable "create_azure_bastion" {
+  type        = bool
+  description = "Create Azure Bastion and its required AzureBastionSubnet."
+  default     = false
+}
+
+variable "azure_bastion_subnet_cidr" {
+  type        = string
+  description = "CIDR for AzureBastionSubnet; Azure requires /26 or larger."
+  default     = "10.42.250.0/26"
+
+  validation {
+    condition = (
+      can(cidrhost(var.azure_bastion_subnet_cidr, 0)) &&
+      can(tonumber(split("/", var.azure_bastion_subnet_cidr)[1])) &&
+      tonumber(split("/", var.azure_bastion_subnet_cidr)[1]) <= 26
+    )
+    error_message = "azure_bastion_subnet_cidr must be a valid IPv4 CIDR with a /26 or larger address range."
+  }
+}
+
+variable "create_admin_vm" {
+  type        = bool
+  description = "Create an Ubuntu admin VM in admin_vm_subnet_key."
+  default     = false
+}
+
+variable "admin_vm_subnet_key" {
+  type        = string
+  description = "Key from private_subnets or public_subnets used for the admin VM."
+  default     = "private-1"
+
+  validation {
+    condition     = !var.create_admin_vm || contains(keys(merge(var.private_subnets, var.public_subnets)), var.admin_vm_subnet_key)
+    error_message = "admin_vm_subnet_key must reference a configured private_subnets or public_subnets key."
+  }
+}
+
+variable "admin_vm_size" {
+  type        = string
+  description = "Azure VM SKU for the admin VM."
+  default     = "Standard_D2s_v5"
+}
+
+variable "admin_username" {
+  type        = string
+  description = "Admin VM login name."
+  default     = "cskadmin"
+}
+
+variable "admin_ssh_public_key" {
+  type        = string
+  description = "Existing OpenSSH public key for the admin VM. Required when create_admin_vm is true."
+  default     = ""
+
+  validation {
+    condition     = !var.create_admin_vm || can(regex("^ssh-(rsa|ed25519|ecdsa-[^ ]+) ", trimspace(var.admin_ssh_public_key)))
+    error_message = "admin_ssh_public_key must be a valid OpenSSH public key when create_admin_vm is true."
+  }
+}
+
+variable "admin_vm_public_ip" {
+  type        = bool
+  description = "Attach a public IP to the admin VM. Prefer Azure Bastion or private connectivity."
+  default     = false
+}
+
+variable "admin_source_cidrs" {
+  type        = list(string)
+  description = "CIDRs allowed to SSH to an admin VM with a public IP."
+  default     = []
+
+  validation {
+    condition = (
+      (!var.admin_vm_public_ip || length(var.admin_source_cidrs) > 0) &&
+      alltrue([for cidr in var.admin_source_cidrs : can(cidrhost(cidr, 0))])
+    )
+    error_message = "admin_source_cidrs must contain valid CIDRs and must not be empty when admin_vm_public_ip is true."
+  }
+}
+
+variable "create_storage_account" {
+  type        = bool
+  description = "Create an encrypted StorageV2 account for downstream CCF/AWC artifacts."
+  default     = false
+}
+
+variable "storage_account_name" {
+  type        = string
+  description = "Globally unique storage account name. Empty derives a deterministic name from prefix and subscription."
+  default     = ""
+
+  validation {
+    condition     = var.storage_account_name == "" || can(regex("^[a-z0-9]{3,24}$", var.storage_account_name))
+    error_message = "storage_account_name must be 3-24 lowercase alphanumeric characters."
+  }
+}
+
+variable "create_blob_container" {
+  type        = bool
+  description = "Create a private blob container in the managed storage account."
+  default     = true
+}
+
+variable "blob_container_name" {
+  type        = string
+  description = "Blob container name."
+  default     = "ccf-artifacts"
+}
+
+variable "create_file_share" {
+  type        = bool
+  description = "Create an Azure Files share in the managed storage account."
+  default     = false
+}
+
+variable "file_share_quota_gb" {
+  type        = number
+  description = "Azure Files share quota in GiB."
+  default     = 100
+
+  validation {
+    condition     = var.file_share_quota_gb >= 1 && var.file_share_quota_gb <= 102400
+    error_message = "file_share_quota_gb must be between 1 and 102400."
+  }
+}
+
+variable "storage_allowed_subnet_keys" {
+  type        = list(string)
+  description = "Private subnet keys allowed through the storage firewall. Empty permits Azure network access."
+  default     = []
+
+  validation {
+    condition     = alltrue([for key in var.storage_allowed_subnet_keys : contains(keys(var.private_subnets), key)])
+    error_message = "Every storage_allowed_subnet_keys value must reference a private_subnets key."
+  }
+}
+
+variable "create_private_dns_zones" {
+  type        = bool
+  description = "Create and link private DNS zones to the VNet."
+  default     = false
+
+  validation {
+    condition     = !var.create_private_dns_zones || length(var.private_dns_zone_names) > 0
+    error_message = "private_dns_zone_names must not be empty when create_private_dns_zones is true."
+  }
+}
+
+variable "private_dns_zone_names" {
+  type        = set(string)
+  description = "Private DNS zone names to create and link."
+  default     = []
+}
+
+variable "create_public_dns_zone" {
+  type        = bool
+  description = "Create a public Azure DNS zone."
+  default     = false
+}
+
+variable "public_dns_zone_name" {
+  type        = string
+  description = "Public DNS zone name."
+  default     = ""
+
+  validation {
+    condition     = !var.create_public_dns_zone || can(regex("^[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", var.public_dns_zone_name))
+    error_message = "public_dns_zone_name must be a valid DNS name when create_public_dns_zone is true."
+  }
+}
+
+variable "create_parent_dns_delegation" {
+  type        = bool
+  description = "Create an NS delegation record in an existing parent Azure DNS zone."
+  default     = false
+
+  validation {
+    condition     = !var.create_parent_dns_delegation || var.create_public_dns_zone
+    error_message = "create_parent_dns_delegation requires create_public_dns_zone."
+  }
+}
+
+variable "parent_dns_zone_name" {
+  type        = string
+  description = "Existing parent public DNS zone name."
+  default     = ""
+}
+
+variable "parent_dns_resource_group_name" {
+  type        = string
+  description = "Resource group containing the parent public DNS zone."
+  default     = ""
+}
+
+variable "delegation_record_name" {
+  type        = string
+  description = "Child label to delegate in the parent zone, for example csk."
+  default     = ""
+}
+
+variable "create_workload_identity" {
+  type        = bool
+  description = "Create an Entra application/service principal and optional Azure role assignments."
+  default     = false
+}
+
+variable "workload_identity_display_name" {
+  type        = string
+  description = "Entra application display name. Empty uses <prefix>-csk-workload."
+  default     = ""
+}
+
+variable "workload_identity_role_names" {
+  type        = set(string)
+  description = "Azure built-in roles assigned to the created service principal at workload_identity_scope."
+  default     = []
+}
+
+variable "workload_identity_scope" {
+  type        = string
+  description = "Role assignment scope. Empty uses this deployment's resource group."
+  default     = ""
+}
+
+variable "create_workload_identity_secret" {
+  type        = bool
+  description = "Create a service principal password. The secret exists only in sensitive Terraform state/output."
+  default     = false
+
+  validation {
+    condition     = !var.create_workload_identity_secret || var.create_workload_identity
+    error_message = "create_workload_identity_secret requires create_workload_identity."
+  }
+}
+
+variable "workload_identity_secret_end_date_relative" {
+  type        = string
+  description = "Relative secret lifetime accepted by the azuread provider."
+  default     = "2160h"
+}
+
+variable "enable_hosted_ccf_registration" {
+  type        = bool
+  description = "Enable the optional hosted/managed CCF cloud-credential registration interface."
+  default     = false
+}
+
+variable "hosted_ccf_mode" {
+  type        = string
+  description = "Registration mode: manual or contract. Neither makes a network call until an authoritative CCF API contract is available."
+  default     = "manual"
+
+  validation {
+    condition     = contains(["manual", "contract"], var.hosted_ccf_mode)
+    error_message = "hosted_ccf_mode must be manual or contract."
+  }
+}
+
+variable "ccf_base_url" {
+  type        = string
+  description = "Hosted CCF base URL."
+  default     = ""
+}
+
+variable "ccf_domain" {
+  type        = string
+  description = "Hosted CCF domain or organization identifier."
+  default     = ""
+}
+
+variable "ccf_robot_access_key" {
+  type        = string
+  description = "Hosted CCF robot access key."
+  sensitive   = true
+  default     = ""
+}
+
+variable "ccf_robot_secret_key" {
+  type        = string
+  description = "Hosted CCF robot secret key."
+  sensitive   = true
+  default     = ""
+}
+
+variable "ccf_cloud_credential_name" {
+  type        = string
+  description = "Hosted CCF cloud credential display name."
+  default     = ""
+}
+
+variable "ccf_registration_path" {
+  type        = string
+  description = "Verified hosted CCF API path reserved for a future transport implementation. No default is assumed."
+  default     = ""
+}
+
+variable "ccf_registration_method" {
+  type        = string
+  description = "Verified HTTP method reserved for a future transport implementation."
+  default     = "POST"
+}
+
+variable "ccf_registration_headers_json" {
+  type        = string
+  description = "Verified JSON object of HTTP headers reserved for a future transport implementation."
+  sensitive   = true
+  default     = "{}"
+}
+
+variable "ccf_registration_payload_json" {
+  type        = string
+  description = "Verified JSON request body reserved for a future transport implementation."
+  sensitive   = true
+  default     = ""
+}
+
+variable "write_csk_prereqs_json" {
+  type        = bool
+  description = "Write a non-secret prerequisites JSON artifact."
+  default     = true
+}
+
+variable "write_cost_report" {
+  type        = bool
+  description = "Write a human-readable cost/assumption report without making pricing API calls."
+  default     = true
+}
+
+variable "artifact_directory" {
+  type        = string
+  description = "Directory for generated local artifacts."
+  default     = "."
+}

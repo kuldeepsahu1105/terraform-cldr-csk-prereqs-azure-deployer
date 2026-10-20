@@ -1,2 +1,137 @@
-# terraform-cldr-csk-prereqs-azure-deployer
-Terraform prerequisites deployer for Cloudera CSK on Microsoft Azure
+# Azure CSK, CCF, and AWC prerequisites
+
+Production-oriented Terraform for the Microsoft Azure infrastructure needed before deploying Cloudera CSK, self-managed CCF, and AWC. It is the Azure peer to the AWS prerequisites deployer, using Azure-native networking, identity, DNS, storage, and administration resources.
+
+The default deployment is deliberately small and private: a resource group, VNet, two private subnets, and an NSG. NAT Gateway, public subnets, Azure Bastion, an admin VM, storage, DNS, workload identity, and hosted CCF registration are all opt-in.
+
+## Quick start
+
+Prerequisites:
+
+- Terraform `>= 1.9`
+- An active Azure subscription
+- A Microsoft Entra application/client ID, tenant ID, client secret, and subscription ID
+- A service principal with sufficient Azure RBAC at the intended scope
+
+Authenticate without putting the client secret in a file:
+
+```bash
+export ARM_SUBSCRIPTION_ID="<subscription-id>"
+export ARM_TENANT_ID="<tenant-id>"
+export ARM_CLIENT_ID="<client-id>"
+export ARM_CLIENT_SECRET="<client-secret>"
+
+cp terraform.tfvars.sample terraform.tfvars.dev
+# Set prefix and the three non-secret Azure IDs in terraform.tfvars.dev.
+
+terraform init
+terraform workspace new dev
+terraform plan -var-file=terraform.tfvars.dev
+terraform apply -var-file=terraform.tfvars.dev
+```
+
+The provider variables may also be supplied with `TF_VAR_azure_*`. Never commit a secret-bearing tfvars file. The generated prerequisites JSON intentionally contains IDs and endpoints only—never client secrets, robot credentials, access keys, or storage keys.
+
+## Deployment models
+
+| Model | Important settings |
+|---|---|
+| Private, routed by enterprise network | Defaults; add corporate routes outside this module as required |
+| Private with Azure-managed egress | `enable_nat_gateway = true` |
+| Public admin VM | Add a public subnet, set `create_admin_vm = true`, `admin_vm_public_ip = true`, and explicit `admin_source_cidrs` |
+| Azure Bastion administration | `create_azure_bastion = true`, `create_admin_vm = true`; VM may stay private |
+| Existing resource group/VNet/subnets | Disable create flags and supply names/`existing_id` values |
+
+Example existing-resource entry:
+
+```hcl
+create_resource_group = false
+resource_group_name   = "shared-platform-rg"
+create_vnet           = false
+existing_vnet_name    = "shared-hub-vnet"
+existing_vnet_resource_group_name = "shared-network-rg"
+
+private_subnets = {
+  workers = {
+    existing_id = "/subscriptions/.../resourceGroups/.../providers/Microsoft.Network/virtualNetworks/shared-hub-vnet/subnets/workers"
+  }
+}
+```
+
+Set `manage_subnet_nsg_associations = false` when reused subnets already have centrally managed NSGs. Terraform cannot attach two NSGs to one subnet.
+
+## Azure credentials and RBAC
+
+### CLI workflow
+
+```bash
+az login
+az account set --subscription "<subscription-id>"
+
+az ad app create --display-name "<prefix>-terraform"
+az ad sp create --id "<application-client-id>"
+az ad app credential reset --id "<application-client-id>"
+
+# Product guides commonly use Owner at subscription scope:
+az role assignment create \
+  --assignee "<application-client-id>" \
+  --role Owner \
+  --scope "/subscriptions/<subscription-id>"
+```
+
+`Owner` at subscription scope is the broad product-guide baseline, not a least-privilege recommendation. Production teams should derive and approve narrower custom/built-in roles from the enabled features and restrict the assignment to a resource group where possible. Identity creation and role assignment additionally require appropriate Microsoft Graph and Azure RBAC permissions.
+
+### Portal workflow
+
+1. Confirm the target subscription is active in **Subscriptions**.
+2. In **Microsoft Entra ID > App registrations**, create an application and record its application/client and directory/tenant IDs.
+3. Create a client secret under **Certificates & secrets** and store the value immediately in a secret manager.
+4. In the subscription or target resource group, open **Access control (IAM)** and assign the service principal. Use Owner only when required by the approved Cloudera workflow; prefer a reviewed least-privilege role.
+5. Supply the subscription ID, tenant ID, client ID, and secret through environment variables.
+
+Terraform outputs expose non-secret client/object IDs. A newly generated workload identity password is a sensitive Terraform output and state value; it is never included in generated files.
+
+## Hosted/managed CCF registration
+
+`enable_hosted_ccf_registration` defaults to `false`, so the normal **CSK -> self-managed CCF -> AWC** path is independent.
+
+No authoritative public hosted CCF endpoint, robot authentication scheme, or Azure credential payload contract is currently available. This repository therefore makes **no guessed API call**. Enabling the interface validates all required inputs and returns a non-secret manual handoff:
+
+- CCF base URL
+- domain/organization
+- robot access key and robot secret key
+- cloud credential name
+- Azure client ID, client secret, tenant ID, and subscription ID
+
+Robot and Azure secrets are sensitive and are never returned by root outputs or written to artifacts. `contract` mode reserves explicit path/method/header/payload inputs for a future verified transport implementation but still performs no network call. Obtain the exact contract from authenticated Cloudera partner/product documentation before implementing transport.
+
+## Outputs and artifacts
+
+After apply:
+
+```bash
+terraform output
+terraform output -raw csk_prereqs_json_file
+terraform output -raw cost_report_file
+```
+
+Generated files:
+
+- `<prefix>-csk-prereqs.json`: non-secret downstream input bundle
+- `<prefix>-cost-assumptions.txt`: enabled cost drivers and assumptions, not a price quote
+
+See [the full reference](docs/README-full-reference.md) for feature dependencies, module layout, security decisions, and operating guidance.
+
+## Development
+
+```bash
+make fmt
+make init
+make validate
+make check
+```
+
+CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate`, and repository secret/artifact checks. Pre-commit runs Terraform formatting, validation, and terraform-docs generation.
+
+<!-- BEGIN_TF_DOCS -->
+<!-- END_TF_DOCS -->

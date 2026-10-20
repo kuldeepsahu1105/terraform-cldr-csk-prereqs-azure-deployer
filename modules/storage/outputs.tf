@@ -1,0 +1,15 @@
+output "storage_account_id" {
+  value = var.create_storage_account ? azurerm_storage_account.this[0].id : null
+}
+
+output "primary_blob_endpoint" {
+  value = var.create_storage_account ? azurerm_storage_account.this[0].primary_blob_endpoint : null
+}
+
+output "container_name" {
+  value = var.create_storage_account && var.create_blob_container ? azurerm_storage_container.this[0].name : null
+}
+
+output "file_share_name" {
+  value = var.create_storage_account && var.create_file_share ? azurerm_storage_share.this[0].name : null
+}
