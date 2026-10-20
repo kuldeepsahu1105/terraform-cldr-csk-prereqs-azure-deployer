@@ -20,9 +20,9 @@ flowchart TB
   Admin --> VM["Optional Ubuntu admin VM"]
   Storage --> SA["Optional StorageV2\nblob / Azure Files"]
   DNS --> Zones["Optional public/private zones\nand parent delegation"]
-  Identity --> Entra["Optional Entra app + SP"]
+  Identity --> Entra["Default Entra app + SP\nand client secret"]
   Identity --> RBAC["Optional scoped RBAC"]
-  Root --> Artifacts["Non-secret prerequisites JSON\ncost assumptions"]
+  Root --> Artifacts["Non-secret prerequisites JSON\ncost assumptions\n0600 credential bundle"]
 ```
 
 The root module coordinates dependencies and tagging. Feature implementations live in focused child modules under `modules/`; downstream tools consume root outputs and the generated JSON rather than child-module internals.
@@ -44,8 +44,8 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Storage firewall | Open Azure network by default | Set `storage_allowed_subnet_keys` to switch default action to Deny and allow selected service-endpoint subnets |
 | Public DNS | Off | Optional NS delegation into an existing Azure DNS parent zone |
 | Private DNS | Off | Creates and links every named private zone to the selected VNet |
-| Workload identity | Off | Creates Entra app/service principal; role assignments and secret are separately opt-in |
-| Local Azure credential bundle | Off | Requires the created workload identity and generated secret; writes a mode-0600 gitignored file |
+| Workload identity | Create | Creates an Entra app/service principal and client secret; assigns no Azure role by default |
+| Local Azure credential bundle | Write | Writes the generated workload secret to a mode-0600 gitignored file; set all three credential switches false to opt out |
 | Hosted CCF interface | Off | Validation/manual handoff only; no unverified HTTP request |
 
 ## Networking
@@ -81,15 +81,17 @@ Storage access keys are not outputs. Use a separate, reviewed secret-delivery wo
 There are two distinct identities:
 
 1. **Terraform deployment service principal**: passed to the `azurerm` and `azuread` providers. It must already exist.
-2. **Optional downstream workload service principal**: created only with `create_workload_identity = true`.
+2. **Downstream workload service principal**: created by default with a password for later CCF/AWC handoff.
 
-The product-guide baseline may specify subscription-level Owner for the deployment principal. That grants both resource management and access delegation. Prefer a resource-group scope and feature-specific roles after testing the exact Cloudera operations. Common needs can include Network Contributor, Storage Account Contributor, DNS Zone Contributor, and User Access Administrator, but this repository intentionally does not guess or auto-assign these.
+The product-guide baseline may specify subscription-level Owner for the deployment principal. That grants Azure resource management and access delegation, but it does not grant Microsoft Graph/Entra directory permission. Because the default now creates an application, service principal, and password, the deployment identity also needs an approved directory role or admin-consented Microsoft Graph application permission sufficient for those operations. Prefer the narrowest approved directory permission and resource-group Azure scope.
 
-When `create_workload_identity_secret = true`, the secret is held in Terraform state and, unless the local bundle is enabled, a sensitive output. Use an encrypted remote backend with tightly restricted access and rotate it.
+The generated workload identity receives no Azure role by default. `workload_identity_role_names = []` is deliberate: credentials alone do not provide or claim CCF lifecycle authorization. Configure only product-verified built-in/custom roles and use `workload_identity_scope` to constrain them. Common resource roles may include Network Contributor, Storage Account Contributor, or DNS Zone Contributor, but this repository does not guess which combination the unverified CCF contract requires.
+
+The generated secret is held in Terraform state and, by default, the local bundle. Use an encrypted remote backend with tightly restricted access and rotate it.
 
 ## Local credential handoff
 
-`write_local_azure_credentials` is an explicit escape hatch for downstream systems that cannot yet consume federated identity or a secret manager. It defaults to false and validation requires:
+`write_local_azure_credentials` defaults to true for downstream systems that cannot yet consume federated identity or a secret manager. Its dependency validation requires the other two default-on switches:
 
 ```hcl
 create_workload_identity        = true
@@ -130,6 +132,14 @@ Robot credentials, Terraform deployment credentials, storage keys, and tokens ar
 This is plaintext secret material. Sensitive Terraform flags redact routine output but do not encrypt local files, plans, or state. Run Terraform from an encrypted and access-controlled host, use an approved encrypted transfer, and remove the file immediately after import. Secure overwrite is not dependable on SSD, snapshotting, and copy-on-write storage; full-disk encryption, snapshot retention controls, short credential lifetime, and prompt Entra credential revocation/rotation provide the meaningful controls. Destroying the Terraform resource removes the managed local path but cannot remove copies.
 
 To rotate, replace the `azuread_application_password` resource in a controlled apply, transfer the updated bundle, confirm the consumer, and revoke the previous credential. Prefer workload identity federation/OIDC when supported.
+
+To opt out completely:
+
+```hcl
+create_workload_identity        = false
+create_workload_identity_secret = false
+write_local_azure_credentials   = false
+```
 
 ## Existing-resource mode
 
@@ -177,7 +187,7 @@ The report lists selected cost drivers rather than embedding prices. Azure retai
 - Do not commit `terraform.tfvars*`, plans, state, generated artifacts, or CLI authentication files.
 - Provider and hosted CCF secrets are sensitive inputs but still may exist in Terraform state when referenced by resources.
 - Root-generated JSON and reports contain no secret values.
-- The optional Azure credential bundle contains a generated secret, is mode `0600`, is gitignored, and still requires secure transfer and deletion.
+- The default Azure credential bundle contains a generated secret, is mode `0600`, is gitignored, and still requires secure transfer and deletion.
 - Run `scripts/check-repository.sh` before commits.
 
 ## Cross-cloud output equivalence
@@ -186,6 +196,6 @@ Azure-native resource names differ from GCP, but the root surfaces the same sema
 
 ## CI and documentation
 
-The GitHub Actions workflow authenticates to no Azure subscription; it initializes providers with `-backend=false` and validates syntax/provider schemas. Real plans belong in an environment-specific pipeline using OIDC or secret-manager-backed service-principal credentials.
+The GitHub Actions workflow authenticates to no Azure subscription; it initializes providers with `-backend=false`, validates syntax/provider schemas, and uses mocked providers to test default-on and explicit opt-out behavior without creating credentials or writing a real bundle. Real plans belong in an environment-specific pipeline using OIDC or secret-manager-backed service-principal credentials.
 
 `terraform-docs` markers are intentionally omitted from this prose reference. Run `terraform-docs .` for generated input/output tables or enable the configured pre-commit hook when a generated reference section is added.

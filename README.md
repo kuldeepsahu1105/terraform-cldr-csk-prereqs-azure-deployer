@@ -2,7 +2,7 @@
 
 Production-oriented Terraform for the Microsoft Azure infrastructure needed before deploying Cloudera CSK, self-managed CCF, and AWC. It is the Azure peer to the AWS prerequisites deployer, using Azure-native networking, identity, DNS, storage, and administration resources.
 
-The default deployment is deliberately small and private: a resource group, VNet, two private subnets, and an NSG. NAT Gateway, public subnets, Azure Bastion, an admin VM, storage, DNS, workload identity, and hosted CCF registration are all opt-in.
+The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM, storage, DNS, workload RBAC assignments, and hosted CCF registration remain opt-in.
 
 ## Quick start
 
@@ -12,6 +12,7 @@ Prerequisites:
 - An active Azure subscription
 - A Microsoft Entra application/client ID, tenant ID, client secret, and subscription ID
 - A service principal with sufficient Azure RBAC at the intended scope
+- Sufficient Microsoft Graph/Entra permission to create applications, service principals, and passwords (Azure subscription Owner alone does not grant directory permissions)
 
 Authenticate without putting the client secret in a file:
 
@@ -89,11 +90,11 @@ az role assignment create \
 4. In the subscription or target resource group, open **Access control (IAM)** and assign the service principal. Use Owner only when required by the approved Cloudera workflow; prefer a reviewed least-privilege role.
 5. Supply the subscription ID, tenant ID, client ID, and secret through environment variables.
 
-Terraform outputs expose non-secret client/object IDs. A newly generated workload identity password is a sensitive Terraform output and state value; it is never included in generated files.
+Terraform outputs expose non-secret client/object IDs. By default, Terraform creates a separate downstream workload identity and writes its generated password to the sensitive local credential bundle. The password is also retained in Terraform state.
 
-## Optional local credential bundle
+## Default local credential bundle
 
-For an explicit offline handoff, set all three switches:
+These three switches default to `true`:
 
 ```hcl
 create_workload_identity        = true
@@ -106,6 +107,8 @@ This writes `<prefix>-azure-credentials.json` with `0600` permissions in `artifa
 > **Danger:** this file is plaintext secret material. `local_sensitive_file` suppresses normal CLI display but does not encrypt the file or Terraform state. Generate it only on an encrypted, access-controlled execution host; transfer it through an approved secret channel; then delete it. On SSDs and copy-on-write filesystems, overwrite tools such as `shred` are not reliable—remove the file, expire/revoke the Entra credential after handoff, and rely on full-disk encryption and retention controls. Prefer federated identity when the downstream product supports it.
 
 When the bundle is enabled, `workload_identity_client_secret` returns null so the secret is not also exported as a root output. `azure_credentials_file` and its provider-neutral alias `credential_bundle_file` are sensitive path outputs; `credential_bundle_status` is safe to display.
+
+No Azure role is assigned to the workload identity by default. An empty `workload_identity_role_names` is intentional: creating credentials does not claim or grant CCF lifecycle permissions. Configure only the product-verified roles and set `workload_identity_scope` explicitly when the default resource-group scope is not appropriate. To disable identity and local secret generation entirely, set all three switches above to `false`.
 
 ## Hosted/managed CCF registration
 
@@ -135,7 +138,7 @@ Generated files:
 
 - `<prefix>-csk-prereqs.json`: non-secret downstream input bundle
 - `<prefix>-cost-assumptions.txt`: enabled cost drivers and assumptions, not a price quote
-- `<prefix>-azure-credentials.json`: optional sensitive credential handoff, mode `0600`, default off
+- `<prefix>-azure-credentials.json`: default sensitive credential handoff, mode `0600`; disable all three workload credential switches to opt out
 
 See [the full reference](docs/README-full-reference.md) for feature dependencies, module layout, security decisions, and operating guidance.
 
@@ -148,7 +151,7 @@ make validate
 make check
 ```
 
-CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate`, and repository secret/artifact checks. Pre-commit runs Terraform formatting, validation, and terraform-docs generation.
+CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate`, mocked default/opt-out tests, and repository secret/artifact checks. Pre-commit runs Terraform formatting, validation, and terraform-docs generation.
 
 <!-- BEGIN_TF_DOCS -->
 <!-- END_TF_DOCS -->

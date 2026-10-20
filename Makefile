@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check init validate check docs
+.PHONY: fmt fmt-check init validate test check docs
 
 fmt:
 	terraform fmt -recursive
@@ -12,7 +12,10 @@ init:
 validate:
 	terraform validate
 
-check: fmt-check validate
+test:
+	terraform test
+
+check: fmt-check validate test
 	./scripts/check-repository.sh
 
 docs:

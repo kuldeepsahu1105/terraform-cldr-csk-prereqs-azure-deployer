@@ -23,5 +23,7 @@ jobs:
         run: terraform init -backend=false -input=false
       - name: Terraform validate
         run: terraform validate -no-color
+      - name: Terraform tests
+        run: terraform test -no-color
       - name: Repository safety checks
         run: ./scripts/check-repository.sh

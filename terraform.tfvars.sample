@@ -30,14 +30,15 @@ create_storage_account  = false
 create_public_dns_zone  = false
 create_private_dns_zones = false
 
-# Optional downstream identity. Role assignment and secret creation remain off.
-create_workload_identity        = false
+# Downstream identity and local credential bundle are enabled by default.
+# No Azure RBAC role is assigned unless workload_identity_role_names is set.
+create_workload_identity        = true
 workload_identity_role_names    = []
-create_workload_identity_secret = false
+create_workload_identity_secret = true
 
-# Explicitly opt in only when a local 0600 credential bundle is required.
-# Requires both identity switches above. Delete securely after handoff.
-write_local_azure_credentials = false
+# Writes <prefix>-azure-credentials.json at mode 0600. Transfer through an
+# approved secret channel, then delete locally and rotate/revoke as required.
+write_local_azure_credentials = true
 
 # No hosted CCF API contract is assumed. See docs before enabling.
 enable_hosted_ccf_registration = false

@@ -426,8 +426,8 @@ variable "delegation_record_name" {
 
 variable "create_workload_identity" {
   type        = bool
-  description = "Create an Entra application/service principal and optional Azure role assignments."
-  default     = false
+  description = "Create the downstream Entra application/service principal. Enabled by default; set false with the dependent secret/bundle switches to opt out."
+  default     = true
 }
 
 variable "workload_identity_display_name" {
@@ -438,7 +438,7 @@ variable "workload_identity_display_name" {
 
 variable "workload_identity_role_names" {
   type        = set(string)
-  description = "Azure built-in roles assigned to the created service principal at workload_identity_scope."
+  description = "Azure built-in roles assigned to the created service principal at workload_identity_scope. Empty by default: identity creation alone grants no CCF lifecycle permissions."
   default     = []
 }
 
@@ -450,8 +450,8 @@ variable "workload_identity_scope" {
 
 variable "create_workload_identity_secret" {
   type        = bool
-  description = "Create a service principal password. The secret exists only in sensitive Terraform state/output."
-  default     = false
+  description = "Create a service principal password. Enabled by default; the secret is stored in sensitive Terraform state and the default local credential bundle."
+  default     = true
 
   validation {
     condition     = !var.create_workload_identity_secret || var.create_workload_identity
@@ -461,14 +461,14 @@ variable "create_workload_identity_secret" {
 
 variable "workload_identity_secret_end_date_relative" {
   type        = string
-  description = "Relative secret lifetime accepted by the azuread provider."
+  description = "Relative workload secret lifetime added to its stable Terraform creation timestamp."
   default     = "2160h"
 }
 
 variable "write_local_azure_credentials" {
   type        = bool
-  description = "Write an opt-in local Azure workload credential bundle. The file contains a client secret and must be handled as a secret."
-  default     = false
+  description = "Write the local mode-0600 Azure workload credential bundle. Enabled by default; the plaintext file contains a client secret and must be secured, transferred, rotated, and deleted."
+  default     = true
 
   validation {
     condition = !var.write_local_azure_credentials || (

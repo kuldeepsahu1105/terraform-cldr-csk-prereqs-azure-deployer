@@ -14,12 +14,16 @@ resource "azuread_service_principal" "this" {
   client_id = azuread_application.this[0].client_id
 }
 
+resource "time_static" "client_secret_created" {
+  count = var.create_identity && var.create_client_secret ? 1 : 0
+}
+
 resource "azuread_application_password" "this" {
   count = var.create_identity && var.create_client_secret ? 1 : 0
 
-  application_id    = azuread_application.this[0].id
-  display_name      = "terraform-managed"
-  end_date_relative = var.secret_end_date_relative
+  application_id = azuread_application.this[0].id
+  display_name   = "terraform-managed"
+  end_date       = timeadd(time_static.client_secret_created[0].rfc3339, var.secret_end_date_relative)
 }
 
 resource "azurerm_role_assignment" "this" {
