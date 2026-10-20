@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if git ls-files | grep -E '(^|/)(terraform\.tfstate($|\.)|terraform\.tfvars($|\.)|.*-csk-prereqs\.json$|.*-cost-assumptions\.txt$)' >/dev/null; then
+if git ls-files \
+  | grep -E '(^|/)(terraform\.tfstate($|\.)|terraform\.tfvars($|\.)|.*-csk-prereqs\.json$|.*-cost-assumptions\.txt$|.*-azure-credentials\.json$)' \
+  | grep -vE '(^|/)terraform\.tfvars\.sample$' >/dev/null; then
   echo "Tracked state, secret tfvars, or generated artifact detected." >&2
+  exit 1
+fi
+
+if ! git check-ignore -q "safety-test-azure-credentials.json"; then
+  echo "Azure credential bundle filename pattern is not gitignored." >&2
   exit 1
 fi
 

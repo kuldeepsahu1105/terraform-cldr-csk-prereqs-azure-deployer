@@ -91,6 +91,22 @@ az role assignment create \
 
 Terraform outputs expose non-secret client/object IDs. A newly generated workload identity password is a sensitive Terraform output and state value; it is never included in generated files.
 
+## Optional local credential bundle
+
+For an explicit offline handoff, set all three switches:
+
+```hcl
+create_workload_identity        = true
+create_workload_identity_secret = true
+write_local_azure_credentials   = true
+```
+
+This writes `<prefix>-azure-credentials.json` with `0600` permissions in `artifact_directory`. The deterministic filename is gitignored and CI fails if a matching file is tracked. The provider-neutral schema contains Azure cloud/provider identifiers, tenant and subscription IDs, workload client and object IDs, assigned role names/scopes, generated client secret and expiry, and non-secret hosted CCF registration metadata. It never contains deployment credentials, robot access/secret keys, storage keys, or tokens.
+
+> **Danger:** this file is plaintext secret material. `local_sensitive_file` suppresses normal CLI display but does not encrypt the file or Terraform state. Generate it only on an encrypted, access-controlled execution host; transfer it through an approved secret channel; then delete it. On SSDs and copy-on-write filesystems, overwrite tools such as `shred` are not reliable—remove the file, expire/revoke the Entra credential after handoff, and rely on full-disk encryption and retention controls. Prefer federated identity when the downstream product supports it.
+
+When the bundle is enabled, `workload_identity_client_secret` returns null so the secret is not also exported as a root output. `azure_credentials_file` and its provider-neutral alias `credential_bundle_file` are sensitive path outputs; `credential_bundle_status` is safe to display.
+
 ## Hosted/managed CCF registration
 
 `enable_hosted_ccf_registration` defaults to `false`, so the normal **CSK -> self-managed CCF -> AWC** path is independent.
@@ -119,6 +135,7 @@ Generated files:
 
 - `<prefix>-csk-prereqs.json`: non-secret downstream input bundle
 - `<prefix>-cost-assumptions.txt`: enabled cost drivers and assumptions, not a price quote
+- `<prefix>-azure-credentials.json`: optional sensitive credential handoff, mode `0600`, default off
 
 See [the full reference](docs/README-full-reference.md) for feature dependencies, module layout, security decisions, and operating guidance.
 

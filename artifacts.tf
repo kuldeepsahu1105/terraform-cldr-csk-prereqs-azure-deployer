@@ -1,4 +1,12 @@
 locals {
+  workload_role_scope = var.workload_identity_scope != "" ? var.workload_identity_scope : local.resource_group.id
+  workload_role_assignments = var.create_workload_identity ? [
+    for role_name in sort(tolist(var.workload_identity_role_names)) : {
+      name  = role_name
+      scope = local.workload_role_scope
+    }
+  ] : []
+
   prerequisites = {
     schema_version  = 1
     cloud           = "azure"
@@ -31,12 +39,36 @@ locals {
     identity = {
       client_id                   = module.identity.client_id
       service_principal_object_id = module.identity.service_principal_object_id
+      role_assignments            = local.workload_role_assignments
     }
     admin = {
       vm_private_ip = module.admin.admin_vm_private_ip
       vm_public_ip  = module.admin.admin_vm_public_ip
       bastion_fqdn  = module.admin.azure_bastion_fqdn
     }
+  }
+
+  azure_credential_bundle = {
+    schema_version  = 1
+    cloud           = "azure"
+    provider        = "azurerm"
+    tenant_id       = var.azure_tenant_id
+    subscription_id = var.azure_subscription_id
+    identity = {
+      client_id                = module.identity.client_id
+      object_id                = module.identity.service_principal_object_id
+      client_secret            = module.identity.client_secret
+      client_secret_expires_at = module.identity.client_secret_expiry
+    }
+    role_assignments = local.workload_role_assignments
+    hosted_ccf = {
+      base_url              = var.ccf_base_url
+      domain                = var.ccf_domain
+      cloud_credential_name = var.ccf_cloud_credential_name
+      registration_mode     = var.hosted_ccf_mode
+      registration_path     = var.ccf_registration_path
+    }
+    generated_by = "terraform-cldr-csk-prereqs-azure-deployer"
   }
 }
 
@@ -71,5 +103,13 @@ resource "local_file" "cost_report" {
   the Azure Pricing Calculator before production approval.
   EOT
 
+  file_permission = "0600"
+}
+
+resource "local_sensitive_file" "azure_credentials" {
+  count = var.write_local_azure_credentials ? 1 : 0
+
+  filename        = "${var.artifact_directory}/${var.prefix}-azure-credentials.json"
+  content         = jsonencode(local.azure_credential_bundle)
   file_permission = "0600"
 }

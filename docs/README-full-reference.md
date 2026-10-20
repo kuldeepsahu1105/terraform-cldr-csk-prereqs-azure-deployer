@@ -45,6 +45,7 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Public DNS | Off | Optional NS delegation into an existing Azure DNS parent zone |
 | Private DNS | Off | Creates and links every named private zone to the selected VNet |
 | Workload identity | Off | Creates Entra app/service principal; role assignments and secret are separately opt-in |
+| Local Azure credential bundle | Off | Requires the created workload identity and generated secret; writes a mode-0600 gitignored file |
 | Hosted CCF interface | Off | Validation/manual handoff only; no unverified HTTP request |
 
 ## Networking
@@ -84,7 +85,51 @@ There are two distinct identities:
 
 The product-guide baseline may specify subscription-level Owner for the deployment principal. That grants both resource management and access delegation. Prefer a resource-group scope and feature-specific roles after testing the exact Cloudera operations. Common needs can include Network Contributor, Storage Account Contributor, DNS Zone Contributor, and User Access Administrator, but this repository intentionally does not guess or auto-assign these.
 
-When `create_workload_identity_secret = true`, the secret is held in Terraform state and a sensitive output. Use an encrypted remote backend with tightly restricted access, transfer the value into a secret manager, and rotate it.
+When `create_workload_identity_secret = true`, the secret is held in Terraform state and, unless the local bundle is enabled, a sensitive output. Use an encrypted remote backend with tightly restricted access and rotate it.
+
+## Local credential handoff
+
+`write_local_azure_credentials` is an explicit escape hatch for downstream systems that cannot yet consume federated identity or a secret manager. It defaults to false and validation requires:
+
+```hcl
+create_workload_identity        = true
+create_workload_identity_secret = true
+write_local_azure_credentials   = true
+```
+
+Terraform writes `<artifact_directory>/<prefix>-azure-credentials.json` using `local_sensitive_file` and mode `0600`. Its cross-cloud schema is aligned with the equivalent GCP handoff:
+
+```json
+{
+  "schema_version": 1,
+  "cloud": "azure",
+  "provider": "azurerm",
+  "tenant_id": "...",
+  "subscription_id": "...",
+  "identity": {
+    "client_id": "...",
+    "object_id": "...",
+    "client_secret": "...",
+    "client_secret_expires_at": "..."
+  },
+  "role_assignments": [
+    { "name": "Contributor", "scope": "/subscriptions/.../resourceGroups/..." }
+  ],
+  "hosted_ccf": {
+    "base_url": "...",
+    "domain": "...",
+    "cloud_credential_name": "...",
+    "registration_mode": "manual",
+    "registration_path": ""
+  }
+}
+```
+
+Robot credentials, Terraform deployment credentials, storage keys, and tokens are never included. Hosted CCF metadata is included only to identify the later manual/verified registration target.
+
+This is plaintext secret material. Sensitive Terraform flags redact routine output but do not encrypt local files, plans, or state. Run Terraform from an encrypted and access-controlled host, use an approved encrypted transfer, and remove the file immediately after import. Secure overwrite is not dependable on SSD, snapshotting, and copy-on-write storage; full-disk encryption, snapshot retention controls, short credential lifetime, and prompt Entra credential revocation/rotation provide the meaningful controls. Destroying the Terraform resource removes the managed local path but cannot remove copies.
+
+To rotate, replace the `azuread_application_password` resource in a controlled apply, transfer the updated bundle, confirm the consumer, and revoke the previous credential. Prefer workload identity federation/OIDC when supported.
 
 ## Existing-resource mode
 
@@ -132,7 +177,12 @@ The report lists selected cost drivers rather than embedding prices. Azure retai
 - Do not commit `terraform.tfvars*`, plans, state, generated artifacts, or CLI authentication files.
 - Provider and hosted CCF secrets are sensitive inputs but still may exist in Terraform state when referenced by resources.
 - Root-generated JSON and reports contain no secret values.
+- The optional Azure credential bundle contains a generated secret, is mode `0600`, is gitignored, and still requires secure transfer and deletion.
 - Run `scripts/check-repository.sh` before commits.
+
+## Cross-cloud output equivalence
+
+Azure-native resource names differ from GCP, but the root surfaces the same semantic categories: VNet/network and subnet IDs, NSG/firewall controls, NAT status, storage endpoints/resources, DNS IDs/name servers, workload client/object IDs and role scopes, admin VM/Bastion access, prerequisites JSON path, cost report path, sensitive credential bundle path and non-sensitive status, and hosted CCF status. The credential bundle uses `cloud`, `provider`, platform account/tenant identifiers, identity IDs, assigned roles/scopes, secret plus expiry, and hosted registration metadata so downstream orchestration can consume either cloud at the same semantic level.
 
 ## CI and documentation
 

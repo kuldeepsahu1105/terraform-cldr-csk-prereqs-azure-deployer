@@ -465,6 +465,20 @@ variable "workload_identity_secret_end_date_relative" {
   default     = "2160h"
 }
 
+variable "write_local_azure_credentials" {
+  type        = bool
+  description = "Write an opt-in local Azure workload credential bundle. The file contains a client secret and must be handled as a secret."
+  default     = false
+
+  validation {
+    condition = !var.write_local_azure_credentials || (
+      var.create_workload_identity &&
+      var.create_workload_identity_secret
+    )
+    error_message = "write_local_azure_credentials requires create_workload_identity and create_workload_identity_secret."
+  }
+}
+
 variable "enable_hosted_ccf_registration" {
   type        = bool
   description = "Enable the optional hosted/managed CCF cloud-credential registration interface."

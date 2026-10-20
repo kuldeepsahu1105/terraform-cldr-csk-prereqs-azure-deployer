@@ -10,3 +10,7 @@ output "client_secret" {
   value     = var.create_identity && var.create_client_secret ? azuread_application_password.this[0].value : null
   sensitive = true
 }
+
+output "client_secret_expiry" {
+  value = var.create_identity && var.create_client_secret ? azuread_application_password.this[0].end_date : null
+}

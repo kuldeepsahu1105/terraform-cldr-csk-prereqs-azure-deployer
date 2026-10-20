@@ -28,6 +28,11 @@ output "private_nsg_id" {
   value       = module.network.private_nsg_id
 }
 
+output "nat_gateway_enabled" {
+  description = "Whether Azure NAT Gateway egress is enabled."
+  value       = var.enable_nat_gateway
+}
+
 output "storage_account_id" {
   description = "Managed storage account ID, or null."
   value       = module.storage.storage_account_id
@@ -36,6 +41,26 @@ output "storage_account_id" {
 output "storage_blob_endpoint" {
   description = "Managed storage blob endpoint, or null."
   value       = module.storage.primary_blob_endpoint
+}
+
+output "storage_container_name" {
+  description = "Managed blob container name, or null."
+  value       = module.storage.container_name
+}
+
+output "storage_file_share_name" {
+  description = "Managed Azure Files share name, or null."
+  value       = module.storage.file_share_name
+}
+
+output "private_dns_zone_ids" {
+  description = "Private DNS zone IDs keyed by zone name."
+  value       = module.dns.private_zone_ids
+}
+
+output "public_dns_zone_id" {
+  description = "Public DNS zone ID, or null."
+  value       = module.dns.public_zone_id
 }
 
 output "public_dns_name_servers" {
@@ -54,8 +79,35 @@ output "workload_identity_object_id" {
 }
 
 output "workload_identity_client_secret" {
-  description = "Created workload identity secret, if requested. Store it securely and rotate it."
-  value       = module.identity.client_secret
+  description = "Created workload identity secret when no local credential bundle is requested. Null when the bundle is enabled."
+  value       = var.write_local_azure_credentials ? null : module.identity.client_secret
+  sensitive   = true
+}
+
+output "workload_identity_role_assignments" {
+  description = "Assigned workload identity role names and scopes."
+  value       = local.workload_role_assignments
+}
+
+output "azure_credentials_bundle_enabled" {
+  description = "Whether the sensitive local Azure credential bundle was requested."
+  value       = var.write_local_azure_credentials
+}
+
+output "credential_bundle_status" {
+  description = "Non-sensitive local credential bundle status."
+  value       = var.write_local_azure_credentials ? "enabled" : "disabled"
+}
+
+output "azure_credentials_file" {
+  description = "Sensitive local path to the generated Azure credential bundle, or null."
+  value       = var.write_local_azure_credentials ? local_sensitive_file.azure_credentials[0].filename : null
+  sensitive   = true
+}
+
+output "credential_bundle_file" {
+  description = "Provider-neutral alias for the sensitive local credential bundle path."
+  value       = var.write_local_azure_credentials ? local_sensitive_file.azure_credentials[0].filename : null
   sensitive   = true
 }
 

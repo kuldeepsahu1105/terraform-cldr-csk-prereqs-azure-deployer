@@ -35,5 +35,9 @@ create_workload_identity        = false
 workload_identity_role_names    = []
 create_workload_identity_secret = false
 
+# Explicitly opt in only when a local 0600 credential bundle is required.
+# Requires both identity switches above. Delete securely after handoff.
+write_local_azure_credentials = false
+
 # No hosted CCF API contract is assumed. See docs before enabling.
 enable_hosted_ccf_registration = false
