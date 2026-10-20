@@ -1,6 +1,8 @@
 locals {
-  generated_name = substr(lower(replace("${var.prefix}${substr(md5(var.subscription_id), 0, 8)}", "-", "")), 0, 24)
-  account_name   = var.storage_account_name != "" ? var.storage_account_name : local.generated_name
+  generated_name      = substr(lower(replace("${var.prefix}${substr(md5(var.subscription_id), 0, 8)}", "-", "")), 0, 24)
+  account_name        = var.storage_account_name != "" ? var.storage_account_name : local.generated_name
+  blob_container_name = var.blob_container_name != "" ? var.blob_container_name : "${var.prefix}-ccf-artifacts"
+  file_share_name     = var.file_share_name != "" ? var.file_share_name : "${var.prefix}-ccf-data"
 }
 
 resource "azurerm_storage_account" "this" {
@@ -29,7 +31,7 @@ resource "azurerm_storage_account" "this" {
 resource "azurerm_storage_container" "this" {
   count = var.create_storage_account && var.create_blob_container ? 1 : 0
 
-  name                  = var.blob_container_name
+  name                  = local.blob_container_name
   storage_account_id    = azurerm_storage_account.this[0].id
   container_access_type = "private"
 }
@@ -37,7 +39,7 @@ resource "azurerm_storage_container" "this" {
 resource "azurerm_storage_share" "this" {
   count = var.create_storage_account && var.create_file_share ? 1 : 0
 
-  name               = "ccf-data"
+  name               = local.file_share_name
   storage_account_id = azurerm_storage_account.this[0].id
   quota              = var.file_share_quota_gb
   enabled_protocol   = "SMB"

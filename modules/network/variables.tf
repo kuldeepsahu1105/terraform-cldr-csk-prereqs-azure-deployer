@@ -32,6 +32,7 @@ variable "vnet_address_space" {
 
 variable "private_subnets" {
   type = map(object({
+    name              = optional(string, "")
     address_prefixes  = optional(list(string), [])
     existing_id       = optional(string, "")
     service_endpoints = optional(list(string), [])
@@ -45,6 +46,7 @@ variable "private_subnets" {
 
 variable "public_subnets" {
   type = map(object({
+    name             = optional(string, "")
     address_prefixes = optional(list(string), [])
     existing_id      = optional(string, "")
   }))

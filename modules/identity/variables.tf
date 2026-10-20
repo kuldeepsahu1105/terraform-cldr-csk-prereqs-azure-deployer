@@ -22,6 +22,10 @@ variable "create_client_secret" {
   type = bool
 }
 
+variable "client_secret_display_name" {
+  type = string
+}
+
 variable "secret_end_date_relative" {
   type = string
 }

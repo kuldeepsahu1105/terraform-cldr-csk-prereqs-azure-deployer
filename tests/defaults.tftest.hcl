@@ -27,8 +27,31 @@ run "credential_handoff_defaults_enabled" {
   }
 
   assert {
-    condition     = length(output.workload_identity_role_assignments) == 0
-    error_message = "Default workload identity must not silently receive Azure RBAC roles."
+    condition = (
+      length(output.workload_identity_role_assignments) == 1 &&
+      output.workload_identity_role_assignments[0].name == "Owner" &&
+      output.workload_identity_role_assignments[0].scope == "/subscriptions/00000000-0000-0000-0000-000000000000"
+    )
+    error_message = "Default workload identity must receive Owner at subscription scope."
+  }
+
+  assert {
+    condition = (
+      output.resource_names.resource_group == "test-csk-prereqs-rg" &&
+      output.resource_names.network.vnet == "test-csk-vnet" &&
+      output.resource_names.network.private_subnets["private-1"] == "test-private-1-snet" &&
+      output.resource_names.network.private_subnets["private-2"] == "test-private-2-snet" &&
+      output.resource_names.network.private_nsg == "test-csk-private-nsg" &&
+      output.resource_names.storage.storage_account == "test9f89c84a" &&
+      output.resource_names.storage.blob_container == "test-ccf-artifacts" &&
+      output.resource_names.storage.file_share == "test-ccf-data" &&
+      output.resource_names.identity.application_display_name == "test-csk-workload" &&
+      output.resource_names.identity.secret_display_name == "test-terraform-managed" &&
+      output.resource_names.artifacts.prerequisites_json == "./test-csk-prereqs.json" &&
+      output.resource_names.artifacts.cost_report == "./test-cost-assumptions.txt" &&
+      output.resource_names.artifacts.credentials == "./test-azure-credentials.json"
+    )
+    error_message = "Default resource and artifact names must derive deterministically from prefix."
   }
 }
 
@@ -54,4 +77,94 @@ run "credential_handoff_can_be_disabled" {
     condition     = output.credential_bundle_status == "disabled"
     error_message = "Opt-out credential bundle status must be disabled."
   }
+}
+
+run "workload_identity_roles_can_be_empty" {
+  command = plan
+
+  variables {
+    prefix                       = "test"
+    azure_subscription_id        = "00000000-0000-0000-0000-000000000000"
+    azure_tenant_id              = "00000000-0000-0000-0000-000000000000"
+    azure_client_id              = "00000000-0000-0000-0000-000000000000"
+    workload_identity_role_names = []
+  }
+
+  assert {
+    condition     = length(output.workload_identity_role_assignments) == 0
+    error_message = "An explicit empty role set must create no role assignments."
+  }
+}
+
+run "workload_identity_roles_support_narrow_scope" {
+  command = plan
+
+  variables {
+    prefix                       = "test"
+    azure_subscription_id        = "00000000-0000-0000-0000-000000000000"
+    azure_tenant_id              = "00000000-0000-0000-0000-000000000000"
+    azure_client_id              = "00000000-0000-0000-0000-000000000000"
+    workload_identity_role_names = ["Contributor"]
+    workload_identity_scope      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/csk-test"
+  }
+
+  assert {
+    condition = (
+      length(output.workload_identity_role_assignments) == 1 &&
+      output.workload_identity_role_assignments[0].name == "Contributor" &&
+      output.workload_identity_role_assignments[0].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/csk-test"
+    )
+    error_message = "Explicit roles and narrower scopes must be preserved."
+  }
+}
+
+run "explicit_name_overrides_are_preserved" {
+  command = plan
+
+  variables {
+    prefix                                = "test"
+    azure_subscription_id                 = "00000000-0000-0000-0000-000000000000"
+    azure_tenant_id                       = "00000000-0000-0000-0000-000000000000"
+    azure_client_id                       = "00000000-0000-0000-0000-000000000000"
+    resource_group_name                   = "shared-rg"
+    vnet_name                             = "shared-vnet"
+    storage_account_name                  = "customstorage123"
+    blob_container_name                   = "custom-container"
+    file_share_name                       = "custom-share"
+    workload_identity_display_name        = "custom-workload"
+    workload_identity_secret_display_name = "custom-secret"
+    private_subnets = {
+      workers = {
+        name             = "custom-workers-snet"
+        address_prefixes = ["10.42.10.0/24"]
+      }
+    }
+  }
+
+  assert {
+    condition = (
+      output.resource_names.resource_group == "shared-rg" &&
+      output.resource_names.network.vnet == "shared-vnet" &&
+      output.resource_names.network.private_subnets["workers"] == "custom-workers-snet" &&
+      output.resource_names.storage.storage_account == "customstorage123" &&
+      output.resource_names.storage.blob_container == "custom-container" &&
+      output.resource_names.storage.file_share == "custom-share" &&
+      output.resource_names.identity.application_display_name == "custom-workload" &&
+      output.resource_names.identity.secret_display_name == "custom-secret"
+    )
+    error_message = "Explicit naming overrides must be preserved."
+  }
+}
+
+run "invalid_prefix_is_rejected" {
+  command = plan
+
+  variables {
+    prefix                = "BAD_PREFIX"
+    azure_subscription_id = "00000000-0000-0000-0000-000000000000"
+    azure_tenant_id       = "00000000-0000-0000-0000-000000000000"
+    azure_client_id       = "00000000-0000-0000-0000-000000000000"
+  }
+
+  expect_failures = [var.prefix]
 }

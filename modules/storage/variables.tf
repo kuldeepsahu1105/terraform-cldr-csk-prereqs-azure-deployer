@@ -34,6 +34,10 @@ variable "create_file_share" {
   type = bool
 }
 
+variable "file_share_name" {
+  type = string
+}
+
 variable "file_share_quota_gb" {
   type = number
 }

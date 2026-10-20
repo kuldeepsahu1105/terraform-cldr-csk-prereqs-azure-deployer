@@ -1,5 +1,6 @@
 locals {
-  display_name = var.display_name != "" ? var.display_name : "${var.prefix}-csk-workload"
+  display_name               = var.display_name != "" ? var.display_name : "${var.prefix}-csk-workload"
+  client_secret_display_name = var.client_secret_display_name != "" ? var.client_secret_display_name : "${var.prefix}-terraform-managed"
 }
 
 resource "azuread_application" "this" {
@@ -22,7 +23,7 @@ resource "azuread_application_password" "this" {
   count = var.create_identity && var.create_client_secret ? 1 : 0
 
   application_id = azuread_application.this[0].id
-  display_name   = "terraform-managed"
+  display_name   = local.client_secret_display_name
   end_date       = timeadd(time_static.client_secret_created[0].rfc3339, var.secret_end_date_relative)
 }
 

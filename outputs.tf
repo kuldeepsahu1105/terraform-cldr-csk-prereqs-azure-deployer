@@ -140,3 +140,20 @@ output "hosted_ccf_registration_status" {
   description = "Hosted CCF registration interface status. Never contains credentials."
   value       = module.hosted_ccf_registration.status
 }
+
+output "resource_names" {
+  description = "Deterministic prefix-derived names used by created Azure resources and local artifacts."
+  value = {
+    resource_group = local.resource_group_name
+    network        = module.network.resource_names
+    admin          = module.admin.resource_names
+    storage        = module.storage.resource_names
+    dns            = module.dns.resource_names
+    identity       = module.identity.resource_names
+    artifacts = {
+      prerequisites_json = local.prerequisites_filename
+      cost_report        = local.cost_report_filename
+      credentials        = local.credentials_filename
+    }
+  }
+}

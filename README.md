@@ -2,7 +2,7 @@
 
 Production-oriented Terraform for the Microsoft Azure infrastructure needed before deploying Cloudera CSK, self-managed CCF, and AWC. It is the Azure peer to the AWS prerequisites deployer, using Azure-native networking, identity, DNS, storage, and administration resources.
 
-The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM, storage, DNS, workload RBAC assignments, and hosted CCF registration remain opt-in.
+The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, subscription-scoped `Owner` assignment, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM, storage, DNS, and hosted CCF registration remain opt-in.
 
 ## Quick start
 
@@ -61,6 +61,23 @@ private_subnets = {
 
 Set `manage_subnet_nsg_associations = false` when reused subnets already have centrally managed NSGs. Terraform cannot attach two NSGs to one subnet.
 
+## Prefix-driven naming
+
+One validated lowercase `prefix` drives all default names and the `Prefix`/`Deployment` tags. Explicit name variables and subnet `name` fields remain authoritative.
+
+| Surface | Default pattern |
+|---|---|
+| Resource group / VNet | `<prefix>-csk-prereqs-rg` / `<prefix>-csk-vnet` |
+| Subnets / NSGs | `<prefix>-<map-key>-snet`, `<prefix>-csk-{private,public}-nsg` |
+| NAT / public IP | `<prefix>-csk-nat`, `<prefix>-csk-nat-pip` |
+| Bastion / admin VM | `<prefix>-bastion`, `<prefix>-admin-vm` and matching prefixed NIC/public IP |
+| Storage account | normalized `<prefix><subscription-hash>` (3-24 lowercase alphanumeric) |
+| Container / file share | `<prefix>-ccf-artifacts`, `<prefix>-ccf-data` |
+| Entra application / secret label | `<prefix>-csk-workload`, `<prefix>-terraform-managed` |
+| Local artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
+
+Private DNS link names use `<prefix>-<zone-hash>-link`; public/private DNS zone names are explicit because they are externally delegated names. The `resource_names` output reports the effective names for created resources and artifacts.
+
 ## Azure credentials and RBAC
 
 ### CLI workflow
@@ -108,7 +125,7 @@ This writes `<prefix>-azure-credentials.json` with `0600` permissions in `artifa
 
 When the bundle is enabled, `workload_identity_client_secret` returns null so the secret is not also exported as a root output. `azure_credentials_file` and its provider-neutral alias `credential_bundle_file` are sensitive path outputs; `credential_bundle_status` is safe to display.
 
-No Azure role is assigned to the workload identity by default. An empty `workload_identity_role_names` is intentional: creating credentials does not claim or grant CCF lifecycle permissions. Configure only the product-verified roles and set `workload_identity_scope` explicitly when the default resource-group scope is not appropriate. To disable identity and local secret generation entirely, set all three switches above to `false`.
+The workload identity defaults to the product-guide baseline `Owner` role at `/subscriptions/<azure_subscription_id>`. This is highly privileged: it can manage all subscription resources and delegate access. For production least privilege, replace `workload_identity_role_names` with approved narrower roles and set `workload_identity_scope` to a resource group/resource ID. Set the role list to `[]` to create credentials without an assignment. To disable identity and local secret generation entirely, set all three credential switches above to `false`.
 
 ## Hosted/managed CCF registration
 
@@ -151,7 +168,7 @@ make validate
 make check
 ```
 
-CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate`, mocked default/opt-out tests, and repository secret/artifact checks. Pre-commit runs Terraform formatting, validation, and terraform-docs generation.
+CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate`, mocked default Owner/subscription-scope and override tests, and repository secret/artifact checks. Pre-commit runs Terraform formatting, validation, and terraform-docs generation.
 
 <!-- BEGIN_TF_DOCS -->
 <!-- END_TF_DOCS -->

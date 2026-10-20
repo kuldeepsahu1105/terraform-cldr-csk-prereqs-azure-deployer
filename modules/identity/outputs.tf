@@ -14,3 +14,10 @@ output "client_secret" {
 output "client_secret_expiry" {
   value = var.create_identity && var.create_client_secret ? azuread_application_password.this[0].end_date : null
 }
+
+output "resource_names" {
+  value = {
+    application_display_name = local.display_name
+    secret_display_name      = local.client_secret_display_name
+  }
+}

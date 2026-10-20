@@ -21,7 +21,7 @@ flowchart TB
   Storage --> SA["Optional StorageV2\nblob / Azure Files"]
   DNS --> Zones["Optional public/private zones\nand parent delegation"]
   Identity --> Entra["Default Entra app + SP\nand client secret"]
-  Identity --> RBAC["Optional scoped RBAC"]
+  Identity --> RBAC["Default Owner RBAC\nsubscription scope"]
   Root --> Artifacts["Non-secret prerequisites JSON\ncost assumptions\n0600 credential bundle"]
 ```
 
@@ -44,9 +44,30 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Storage firewall | Open Azure network by default | Set `storage_allowed_subnet_keys` to switch default action to Deny and allow selected service-endpoint subnets |
 | Public DNS | Off | Optional NS delegation into an existing Azure DNS parent zone |
 | Private DNS | Off | Creates and links every named private zone to the selected VNet |
-| Workload identity | Create | Creates an Entra app/service principal and client secret; assigns no Azure role by default |
+| Workload identity | Create | Creates an Entra app/service principal and client secret; product-guide baseline assigns Owner at subscription scope |
 | Local Azure credential bundle | Write | Writes the generated workload secret to a mode-0600 gitignored file; set all three credential switches false to opt out |
 | Hosted CCF interface | Off | Validation/manual handoff only; no unverified HTTP request |
+
+## Naming and tags
+
+`prefix` is validated once and drives every module-created default name. Explicit overrides are preserved for resource group, VNet, subnet `name`, storage account/container/share, Entra application display name, and generated secret display name.
+
+| Resource | Prefix-derived default |
+|---|---|
+| Resource group | `<prefix>-csk-prereqs-rg` |
+| VNet | `<prefix>-csk-vnet` |
+| Private/public subnet | `<prefix>-<subnet-map-key>-snet` |
+| Private/public NSG | `<prefix>-csk-private-nsg`, `<prefix>-csk-public-nsg` |
+| NAT Gateway/public IP | `<prefix>-csk-nat`, `<prefix>-csk-nat-pip` |
+| Azure Bastion/public IP | `<prefix>-bastion`, `<prefix>-bastion-pip` |
+| Admin VM/NIC/public IP | `<prefix>-admin-vm`, `<prefix>-admin-nic`, `<prefix>-admin-pip` |
+| Storage account | normalized `<prefix><8-char-subscription-hash>`, truncated to 24 characters |
+| Blob container/file share | `<prefix>-ccf-artifacts`, `<prefix>-ccf-data` |
+| Private DNS VNet link | `<prefix>-<8-char-zone-hash>-link` |
+| Entra app/password display | `<prefix>-csk-workload`, `<prefix>-terraform-managed` |
+| Artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
+
+DNS zone and delegation names remain explicit because they represent externally governed namespaces. Existing resource IDs retain their existing names. Common tags include `Prefix=<prefix>` and `Deployment=<prefix>-csk-prereqs` in addition to owner, environment, workload, and Terraform management tags.
 
 ## Networking
 
@@ -85,7 +106,7 @@ There are two distinct identities:
 
 The product-guide baseline may specify subscription-level Owner for the deployment principal. That grants Azure resource management and access delegation, but it does not grant Microsoft Graph/Entra directory permission. Because the default now creates an application, service principal, and password, the deployment identity also needs an approved directory role or admin-consented Microsoft Graph application permission sufficient for those operations. Prefer the narrowest approved directory permission and resource-group Azure scope.
 
-The generated workload identity receives no Azure role by default. `workload_identity_role_names = []` is deliberate: credentials alone do not provide or claim CCF lifecycle authorization. Configure only product-verified built-in/custom roles and use `workload_identity_scope` to constrain them. Common resource roles may include Network Contributor, Storage Account Contributor, or DNS Zone Contributor, but this repository does not guess which combination the unverified CCF contract requires.
+The generated workload identity defaults to `workload_identity_role_names = ["Owner"]`. An empty `workload_identity_scope` resolves to `/subscriptions/<azure_subscription_id>`, matching the broad product-guide baseline. Owner can manage every resource and delegate access across the subscription; it is not a least-privilege recommendation. Replace the role set and scope with product-verified controls wherever possible. Common narrower resource roles may include Network Contributor, Storage Account Contributor, or DNS Zone Contributor, subject to the actual CCF contract. Set `workload_identity_role_names = []` to create the identity/secret without any Azure RBAC assignment.
 
 The generated secret is held in Terraform state and, by default, the local bundle. Use an encrypted remote backend with tightly restricted access and rotate it.
 
@@ -115,7 +136,7 @@ Terraform writes `<artifact_directory>/<prefix>-azure-credentials.json` using `l
     "client_secret_expires_at": "..."
   },
   "role_assignments": [
-    { "name": "Contributor", "scope": "/subscriptions/.../resourceGroups/..." }
+    { "name": "Owner", "scope": "/subscriptions/..." }
   ],
   "hosted_ccf": {
     "base_url": "...",
@@ -196,6 +217,6 @@ Azure-native resource names differ from GCP, but the root surfaces the same sema
 
 ## CI and documentation
 
-The GitHub Actions workflow authenticates to no Azure subscription; it initializes providers with `-backend=false`, validates syntax/provider schemas, and uses mocked providers to test default-on and explicit opt-out behavior without creating credentials or writing a real bundle. Real plans belong in an environment-specific pipeline using OIDC or secret-manager-backed service-principal credentials.
+The GitHub Actions workflow authenticates to no Azure subscription; it initializes providers with `-backend=false`, validates syntax/provider schemas, and uses mocked providers to test default Owner/subscription scope, explicit empty roles, a narrower Contributor/resource-group override, and complete credential opt-out without creating credentials or writing a real bundle. Real plans belong in an environment-specific pipeline using OIDC or secret-manager-backed service-principal credentials.
 
 `terraform-docs` markers are intentionally omitted from this prose reference. Run `terraform-docs .` for generated input/output tables or enable the configured pre-commit hook when a generated reference section is added.

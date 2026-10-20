@@ -13,3 +13,11 @@ output "container_name" {
 output "file_share_name" {
   value = var.create_storage_account && var.create_file_share ? azurerm_storage_share.this[0].name : null
 }
+
+output "resource_names" {
+  value = {
+    storage_account = local.account_name
+    blob_container  = local.blob_container_name
+    file_share      = local.file_share_name
+  }
+}

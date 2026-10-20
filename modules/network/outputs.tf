@@ -6,6 +6,24 @@ output "location" {
   value = local.network_location
 }
 
+output "resource_names" {
+  value = {
+    vnet = local.vnet_name
+    private_subnets = {
+      for key, subnet in var.private_subnets :
+      key => subnet.existing_id != "" ? null : (subnet.name != "" ? subnet.name : "${var.prefix}-${key}-snet")
+    }
+    public_subnets = {
+      for key, subnet in var.public_subnets :
+      key => subnet.existing_id != "" ? null : (subnet.name != "" ? subnet.name : "${var.prefix}-${key}-snet")
+    }
+    private_nsg   = "${var.prefix}-csk-private-nsg"
+    public_nsg    = length(var.public_subnets) > 0 ? "${var.prefix}-csk-public-nsg" : null
+    nat_gateway   = var.enable_nat_gateway ? "${var.prefix}-csk-nat" : null
+    nat_public_ip = var.enable_nat_gateway ? "${var.prefix}-csk-nat-pip" : null
+  }
+}
+
 output "private_subnet_ids" {
   value = local.private_subnet_ids
 }

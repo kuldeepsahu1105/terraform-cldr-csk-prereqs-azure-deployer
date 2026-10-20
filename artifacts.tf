@@ -1,11 +1,14 @@
 locals {
-  workload_role_scope = var.workload_identity_scope != "" ? var.workload_identity_scope : local.resource_group.id
+  workload_role_scope = var.workload_identity_scope != "" ? var.workload_identity_scope : "/subscriptions/${var.azure_subscription_id}"
   workload_role_assignments = var.create_workload_identity ? [
     for role_name in sort(tolist(var.workload_identity_role_names)) : {
       name  = role_name
       scope = local.workload_role_scope
     }
   ] : []
+  prerequisites_filename = "${var.artifact_directory}/${var.prefix}-csk-prereqs.json"
+  cost_report_filename   = "${var.artifact_directory}/${var.prefix}-cost-assumptions.txt"
+  credentials_filename   = "${var.artifact_directory}/${var.prefix}-azure-credentials.json"
 
   prerequisites = {
     schema_version  = 1
@@ -75,7 +78,7 @@ locals {
 resource "local_file" "csk_prereqs" {
   count = var.write_csk_prereqs_json ? 1 : 0
 
-  filename        = "${var.artifact_directory}/${var.prefix}-csk-prereqs.json"
+  filename        = local.prerequisites_filename
   content         = jsonencode(local.prerequisites)
   file_permission = "0600"
 }
@@ -83,7 +86,7 @@ resource "local_file" "csk_prereqs" {
 resource "local_file" "cost_report" {
   count = var.write_cost_report ? 1 : 0
 
-  filename = "${var.artifact_directory}/${var.prefix}-cost-assumptions.txt"
+  filename = local.cost_report_filename
   content  = <<-EOT
   Azure CSK/CCF/AWC prerequisites cost and assumptions
   ====================================================
@@ -109,7 +112,7 @@ resource "local_file" "cost_report" {
 resource "local_sensitive_file" "azure_credentials" {
   count = var.write_local_azure_credentials ? 1 : 0
 
-  filename        = "${var.artifact_directory}/${var.prefix}-azure-credentials.json"
+  filename        = local.credentials_filename
   content         = jsonencode(local.azure_credential_bundle)
   file_permission = "0600"
 }

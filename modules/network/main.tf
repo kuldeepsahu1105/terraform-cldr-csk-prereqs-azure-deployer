@@ -31,7 +31,7 @@ locals {
 resource "azurerm_subnet" "private" {
   for_each = local.managed_private_subnets
 
-  name                 = each.key
+  name                 = each.value.name != "" ? each.value.name : "${var.prefix}-${each.key}-snet"
   resource_group_name  = local.vnet_resource_group_name
   virtual_network_name = local.vnet_name
   address_prefixes     = each.value.address_prefixes
@@ -54,7 +54,7 @@ resource "azurerm_subnet" "private" {
 resource "azurerm_subnet" "public" {
   for_each = local.managed_public_subnets
 
-  name                 = each.key
+  name                 = each.value.name != "" ? each.value.name : "${var.prefix}-${each.key}-snet"
   resource_group_name  = local.vnet_resource_group_name
   virtual_network_name = local.vnet_name
   address_prefixes     = each.value.address_prefixes

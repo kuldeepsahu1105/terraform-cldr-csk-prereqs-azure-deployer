@@ -123,6 +123,7 @@ variable "vnet_address_space" {
 
 variable "private_subnets" {
   type = map(object({
+    name             = optional(string, "")
     address_prefixes = optional(list(string), [])
     existing_id      = optional(string, "")
     service_endpoints = optional(list(string), [
@@ -146,16 +147,21 @@ variable "private_subnets" {
 
   validation {
     condition = length(var.private_subnets) > 0 && alltrue([
-      for subnet in values(var.private_subnets) :
+      for key, subnet in var.private_subnets :
       (length(subnet.address_prefixes) > 0) != (length(trimspace(subnet.existing_id)) > 0) &&
-      alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))])
+      alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))]) &&
+      (
+        subnet.existing_id != "" ||
+        can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$", subnet.name != "" ? subnet.name : "${var.prefix}-${key}-snet"))
+      )
     ])
-    error_message = "Each private subnet must set exactly one of address_prefixes or existing_id."
+    error_message = "Each private subnet must set exactly one of address_prefixes or existing_id, and its explicit or prefix-derived name must be a valid Azure subnet name."
   }
 }
 
 variable "public_subnets" {
   type = map(object({
+    name             = optional(string, "")
     address_prefixes = optional(list(string), [])
     existing_id      = optional(string, "")
   }))
@@ -164,11 +170,15 @@ variable "public_subnets" {
 
   validation {
     condition = alltrue([
-      for subnet in values(var.public_subnets) :
+      for key, subnet in var.public_subnets :
       (length(subnet.address_prefixes) > 0) != (length(trimspace(subnet.existing_id)) > 0) &&
-      alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))])
+      alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))]) &&
+      (
+        subnet.existing_id != "" ||
+        can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$", subnet.name != "" ? subnet.name : "${var.prefix}-${key}-snet"))
+      )
     ])
-    error_message = "Each public subnet must set exactly one of address_prefixes or existing_id."
+    error_message = "Each public subnet must set exactly one of address_prefixes or existing_id, and its explicit or prefix-derived name must be a valid Azure subnet name."
   }
 }
 
@@ -329,8 +339,13 @@ variable "create_blob_container" {
 
 variable "blob_container_name" {
   type        = string
-  description = "Blob container name."
-  default     = "ccf-artifacts"
+  description = "Blob container name. Empty derives <prefix>-ccf-artifacts."
+  default     = ""
+
+  validation {
+    condition     = var.blob_container_name == "" || can(regex("^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$", var.blob_container_name))
+    error_message = "blob_container_name must be empty or a valid 3-63 character lowercase Azure container name."
+  }
 }
 
 variable "create_file_share" {
@@ -347,6 +362,17 @@ variable "file_share_quota_gb" {
   validation {
     condition     = var.file_share_quota_gb >= 1 && var.file_share_quota_gb <= 102400
     error_message = "file_share_quota_gb must be between 1 and 102400."
+  }
+}
+
+variable "file_share_name" {
+  type        = string
+  description = "Azure Files share name. Empty derives <prefix>-ccf-data."
+  default     = ""
+
+  validation {
+    condition     = var.file_share_name == "" || can(regex("^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$", var.file_share_name))
+    error_message = "file_share_name must be empty or a valid 3-63 character lowercase Azure file share name."
   }
 }
 
@@ -438,14 +464,19 @@ variable "workload_identity_display_name" {
 
 variable "workload_identity_role_names" {
   type        = set(string)
-  description = "Azure built-in roles assigned to the created service principal at workload_identity_scope. Empty by default: identity creation alone grants no CCF lifecycle permissions."
-  default     = []
+  description = "Azure built-in roles assigned to the workload service principal. Defaults to the product-guide Owner baseline; set [] for no assignment or use narrower approved roles."
+  default     = ["Owner"]
 }
 
 variable "workload_identity_scope" {
   type        = string
-  description = "Role assignment scope. Empty uses this deployment's resource group."
+  description = "Role assignment scope. Empty defaults to the current Azure subscription; set a resource group/resource ID for narrower scope."
   default     = ""
+
+  validation {
+    condition     = var.workload_identity_scope == "" || can(regex("^/subscriptions/[0-9a-fA-F-]{36}(/|$)", var.workload_identity_scope))
+    error_message = "workload_identity_scope must be empty or a valid Azure resource ID beginning with /subscriptions/<uuid>."
+  }
 }
 
 variable "create_workload_identity_secret" {
@@ -463,6 +494,12 @@ variable "workload_identity_secret_end_date_relative" {
   type        = string
   description = "Relative workload secret lifetime added to its stable Terraform creation timestamp."
   default     = "2160h"
+}
+
+variable "workload_identity_secret_display_name" {
+  type        = string
+  description = "Entra workload password display name. Empty derives <prefix>-terraform-managed."
+  default     = ""
 }
 
 variable "write_local_azure_credentials" {

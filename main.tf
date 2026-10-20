@@ -4,6 +4,8 @@ locals {
     ManagedBy   = "Terraform"
     Owner       = var.owner
     Environment = var.prefix
+    Prefix      = var.prefix
+    Deployment  = "${var.prefix}-csk-prereqs"
     Workload    = "Cloudera-CSK-CCF-AWC"
   }, var.tags)
 }
@@ -78,6 +80,7 @@ module "storage" {
   create_blob_container  = var.create_blob_container
   blob_container_name    = var.blob_container_name
   create_file_share      = var.create_file_share
+  file_share_name        = var.file_share_name
   file_share_quota_gb    = var.file_share_quota_gb
   allowed_subnet_ids = [
     for key in var.storage_allowed_subnet_keys : module.network.private_subnet_ids[key]
@@ -105,13 +108,14 @@ module "dns" {
 module "identity" {
   source = "./modules/identity"
 
-  prefix                   = var.prefix
-  create_identity          = var.create_workload_identity
-  display_name             = var.workload_identity_display_name
-  role_names               = var.workload_identity_role_names
-  role_scope               = var.workload_identity_scope != "" ? var.workload_identity_scope : local.resource_group.id
-  create_client_secret     = var.create_workload_identity_secret
-  secret_end_date_relative = var.workload_identity_secret_end_date_relative
+  prefix                     = var.prefix
+  create_identity            = var.create_workload_identity
+  display_name               = var.workload_identity_display_name
+  role_names                 = var.workload_identity_role_names
+  role_scope                 = local.workload_role_scope
+  create_client_secret       = var.create_workload_identity_secret
+  client_secret_display_name = var.workload_identity_secret_display_name
+  secret_end_date_relative   = var.workload_identity_secret_end_date_relative
 }
 
 module "hosted_ccf_registration" {

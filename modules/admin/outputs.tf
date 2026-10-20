@@ -9,3 +9,13 @@ output "admin_vm_public_ip" {
 output "azure_bastion_fqdn" {
   value = var.create_azure_bastion ? azurerm_bastion_host.this[0].dns_name : null
 }
+
+output "resource_names" {
+  value = {
+    bastion           = "${var.prefix}-bastion"
+    bastion_public_ip = "${var.prefix}-bastion-pip"
+    admin_vm          = "${var.prefix}-admin-vm"
+    admin_nic         = "${var.prefix}-admin-nic"
+    admin_public_ip   = "${var.prefix}-admin-pip"
+  }
+}
