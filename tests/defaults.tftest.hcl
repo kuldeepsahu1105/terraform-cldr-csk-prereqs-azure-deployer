@@ -1,8 +1,8 @@
 mock_provider "azurerm" {
   mock_data "azurerm_client_config" {
     defaults = {
-      subscription_id = "00000000-0000-0000-0000-000000000000"
-      tenant_id       = "00000000-0000-0000-0000-000000000000"
+      subscription_id = "11111111-1111-1111-1111-111111111111"
+      tenant_id       = "11111111-1111-1111-1111-111111111111"
     }
   }
 }
@@ -27,8 +27,8 @@ run "azure_cli_auth_requires_no_app_credentials" {
 
   assert {
     condition = (
-      output.azure_subscription_id == "00000000-0000-0000-0000-000000000000" &&
-      output.azure_tenant_id == "00000000-0000-0000-0000-000000000000"
+      output.azure_subscription_id == "11111111-1111-1111-1111-111111111111" &&
+      output.azure_tenant_id == "11111111-1111-1111-1111-111111111111"
     )
     error_message = "Azure CLI mode must discover subscription and tenant IDs from the provider session."
   }
@@ -40,9 +40,9 @@ run "service_principal_auth_remains_available" {
   variables {
     prefix                    = "test"
     azure_authentication_mode = "service_principal"
-    azure_subscription_id     = "00000000-0000-0000-0000-000000000000"
-    azure_tenant_id           = "00000000-0000-0000-0000-000000000000"
-    azure_client_id           = "00000000-0000-0000-0000-000000000000"
+    azure_subscription_id     = "11111111-1111-1111-1111-111111111111"
+    azure_tenant_id           = "11111111-1111-1111-1111-111111111111"
+    azure_client_id           = "11111111-1111-1111-1111-111111111111"
   }
 
   assert {
@@ -56,9 +56,9 @@ run "credential_handoff_defaults_enabled" {
 
   variables {
     prefix                = "test"
-    azure_subscription_id = "00000000-0000-0000-0000-000000000000"
-    azure_tenant_id       = "00000000-0000-0000-0000-000000000000"
-    azure_client_id       = "00000000-0000-0000-0000-000000000000"
+    azure_subscription_id = "11111111-1111-1111-1111-111111111111"
+    azure_tenant_id       = "11111111-1111-1111-1111-111111111111"
+    azure_client_id       = "11111111-1111-1111-1111-111111111111"
   }
 
   assert {
@@ -75,7 +75,7 @@ run "credential_handoff_defaults_enabled" {
     condition = (
       length(output.workload_identity_role_assignments) == 1 &&
       output.workload_identity_role_assignments[0].name == "Owner" &&
-      output.workload_identity_role_assignments[0].scope == "/subscriptions/00000000-0000-0000-0000-000000000000"
+      output.workload_identity_role_assignments[0].scope == "/subscriptions/11111111-1111-1111-1111-111111111111"
     )
     error_message = "Default workload identity must receive Owner at subscription scope."
   }
@@ -87,7 +87,7 @@ run "credential_handoff_defaults_enabled" {
       output.resource_names.network.private_subnets["private-1"] == "test-private-1-snet" &&
       output.resource_names.network.private_subnets["private-2"] == "test-private-2-snet" &&
       output.resource_names.network.private_nsg == "test-csk-private-nsg" &&
-      output.resource_names.storage.storage_account == "test9f89c84a" &&
+      output.resource_names.storage.storage_account == "test38c6cbd2" &&
       output.resource_names.storage.blob_container == "test-ccf-artifacts" &&
       output.resource_names.storage.file_share == "test-ccf-data" &&
       output.resource_names.identity.application_display_name == "test-csk-workload" &&
@@ -105,9 +105,9 @@ run "credential_handoff_can_be_disabled" {
 
   variables {
     prefix                          = "test"
-    azure_subscription_id           = "00000000-0000-0000-0000-000000000000"
-    azure_tenant_id                 = "00000000-0000-0000-0000-000000000000"
-    azure_client_id                 = "00000000-0000-0000-0000-000000000000"
+    azure_subscription_id           = "11111111-1111-1111-1111-111111111111"
+    azure_tenant_id                 = "11111111-1111-1111-1111-111111111111"
+    azure_client_id                 = "11111111-1111-1111-1111-111111111111"
     create_workload_identity        = false
     create_workload_identity_secret = false
     write_local_azure_credentials   = false
@@ -129,9 +129,9 @@ run "workload_identity_roles_can_be_empty" {
 
   variables {
     prefix                       = "test"
-    azure_subscription_id        = "00000000-0000-0000-0000-000000000000"
-    azure_tenant_id              = "00000000-0000-0000-0000-000000000000"
-    azure_client_id              = "00000000-0000-0000-0000-000000000000"
+    azure_subscription_id        = "11111111-1111-1111-1111-111111111111"
+    azure_tenant_id              = "11111111-1111-1111-1111-111111111111"
+    azure_client_id              = "11111111-1111-1111-1111-111111111111"
     workload_identity_role_names = []
   }
 
@@ -146,18 +146,18 @@ run "workload_identity_roles_support_narrow_scope" {
 
   variables {
     prefix                       = "test"
-    azure_subscription_id        = "00000000-0000-0000-0000-000000000000"
-    azure_tenant_id              = "00000000-0000-0000-0000-000000000000"
-    azure_client_id              = "00000000-0000-0000-0000-000000000000"
+    azure_subscription_id        = "11111111-1111-1111-1111-111111111111"
+    azure_tenant_id              = "11111111-1111-1111-1111-111111111111"
+    azure_client_id              = "11111111-1111-1111-1111-111111111111"
     workload_identity_role_names = ["Contributor"]
-    workload_identity_scope      = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/csk-test"
+    workload_identity_scope      = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/csk-test"
   }
 
   assert {
     condition = (
       length(output.workload_identity_role_assignments) == 1 &&
       output.workload_identity_role_assignments[0].name == "Contributor" &&
-      output.workload_identity_role_assignments[0].scope == "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/csk-test"
+      output.workload_identity_role_assignments[0].scope == "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/csk-test"
     )
     error_message = "Explicit roles and narrower scopes must be preserved."
   }
@@ -168,9 +168,9 @@ run "explicit_name_overrides_are_preserved" {
 
   variables {
     prefix                                = "test"
-    azure_subscription_id                 = "00000000-0000-0000-0000-000000000000"
-    azure_tenant_id                       = "00000000-0000-0000-0000-000000000000"
-    azure_client_id                       = "00000000-0000-0000-0000-000000000000"
+    azure_subscription_id                 = "11111111-1111-1111-1111-111111111111"
+    azure_tenant_id                       = "11111111-1111-1111-1111-111111111111"
+    azure_client_id                       = "11111111-1111-1111-1111-111111111111"
     resource_group_name                   = "shared-rg"
     vnet_name                             = "shared-vnet"
     storage_account_name                  = "customstorage123"
@@ -206,10 +206,27 @@ run "invalid_prefix_is_rejected" {
 
   variables {
     prefix                = "BAD_PREFIX"
+    azure_subscription_id = "11111111-1111-1111-1111-111111111111"
+    azure_tenant_id       = "11111111-1111-1111-1111-111111111111"
+    azure_client_id       = "11111111-1111-1111-1111-111111111111"
+  }
+
+  expect_failures = [var.prefix]
+}
+
+run "zero_uuid_placeholders_are_rejected" {
+  command = plan
+
+  variables {
+    prefix                = "test"
     azure_subscription_id = "00000000-0000-0000-0000-000000000000"
     azure_tenant_id       = "00000000-0000-0000-0000-000000000000"
     azure_client_id       = "00000000-0000-0000-0000-000000000000"
   }
 
-  expect_failures = [var.prefix]
+  expect_failures = [
+    var.azure_subscription_id,
+    var.azure_tenant_id,
+    var.azure_client_id
+  ]
 }

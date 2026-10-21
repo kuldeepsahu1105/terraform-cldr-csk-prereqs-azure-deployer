@@ -1,7 +1,7 @@
 locals {
   resource_group_name       = var.resource_group_name != "" ? var.resource_group_name : "${var.prefix}-csk-prereqs-rg"
-  effective_subscription_id = coalesce(var.azure_subscription_id, data.azurerm_client_config.current.subscription_id)
-  effective_tenant_id       = coalesce(var.azure_tenant_id, data.azurerm_client_config.current.tenant_id)
+  effective_subscription_id = data.azurerm_client_config.current.subscription_id
+  effective_tenant_id       = data.azurerm_client_config.current.tenant_id
   common_tags = merge({
     ManagedBy   = "Terraform"
     Owner       = var.owner

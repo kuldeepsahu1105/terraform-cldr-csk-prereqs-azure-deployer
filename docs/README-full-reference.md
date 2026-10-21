@@ -114,6 +114,8 @@ export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
 
 AzureRM v4 requires an explicit target subscription, while tenant and authentication are discovered from the CLI session. Azure CLI maintains and refreshes its token cache, so there is no supported need to `eval` access-token environment variables as with `aws configure export-credentials`. Avoid exporting the raw result of `az account get-access-token`.
 
+Terraform input precedence is separate from provider environment variables. A legacy `terraform.tfvars` containing `azure_subscription_id = "00000000-..."` is not replaced by `ARM_SUBSCRIPTION_ID`. Remove all placeholder ID lines from loaded tfvars files in CLI mode. The module rejects all-zero UUID inputs and derives effective subscription/tenant metadata from the authenticated `azurerm_client_config`, preventing stale placeholders from reaching role scopes, names, or artifacts.
+
 For unattended automation:
 
 ```bash

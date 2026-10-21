@@ -35,6 +35,8 @@ terraform apply -var-file=terraform.tfvars.dev
 
 `azure_authentication_mode = "azure_cli"` is the default. The providers discover the tenant and current identity from `az login`; Terraform exports the effective subscription and tenant IDs to non-secret metadata. There is no need to copy the temporary token returned by `az account get-access-token`.
 
+If output still shows `00000000-...`, remove legacy `azure_subscription_id`, `azure_tenant_id`, and `azure_client_id` placeholder lines from every loaded `terraform.tfvars`, `*.auto.tfvars`, or explicit `-var-file`. `ARM_*` variables configure the providers; they do not override `TF_VAR_*`/tfvars values. Current validation rejects all-zero UUID placeholders, and `azure_cli` mode always derives effective IDs from `azurerm_client_config`.
+
 For unattended automation, set `azure_authentication_mode = "service_principal"` and use `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID`, `ARM_CLIENT_ID`, and `ARM_CLIENT_SECRET`. Do not put the secret in tfvars. Prefer OIDC/workload federation over a long-lived deployment secret when the execution platform supports it.
 
 ## Deployment models
