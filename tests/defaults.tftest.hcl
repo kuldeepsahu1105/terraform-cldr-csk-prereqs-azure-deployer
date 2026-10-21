@@ -7,7 +7,15 @@ mock_provider "azurerm" {
   }
 }
 
-mock_provider "azuread" {}
+mock_provider "azuread" {
+  mock_data "azuread_client_config" {
+    defaults = {
+      client_id = "22222222-2222-2222-2222-222222222222"
+      object_id = "33333333-3333-3333-3333-333333333333"
+      tenant_id = "11111111-1111-1111-1111-111111111111"
+    }
+  }
+}
 
 mock_provider "local" {}
 
@@ -102,6 +110,14 @@ run "credential_handoff_defaults_enabled" {
   assert {
     condition     = output.workload_identity_graph_propagation_delay == "30s"
     error_message = "Default workload identity must use the documented 30-second Graph propagation delay."
+  }
+
+  assert {
+    condition = (
+      length(output.workload_identity_owner_object_ids) == 1 &&
+      output.workload_identity_owner_object_ids[0] == "33333333-3333-3333-3333-333333333333"
+    )
+    error_message = "The authenticated AzureAD principal must own the workload application."
   }
 }
 
@@ -230,6 +246,27 @@ run "graph_propagation_delay_can_be_overridden" {
   assert {
     condition     = output.workload_identity_graph_propagation_delay == "1m"
     error_message = "Graph propagation delay override must be preserved."
+  }
+}
+
+run "additional_application_owners_are_deduplicated" {
+  command = plan
+
+  variables {
+    prefix = "test"
+    workload_identity_additional_owner_object_ids = [
+      "33333333-3333-3333-3333-333333333333",
+      "44444444-4444-4444-4444-444444444444"
+    ]
+  }
+
+  assert {
+    condition = (
+      length(output.workload_identity_owner_object_ids) == 2 &&
+      output.workload_identity_owner_object_ids[0] == "33333333-3333-3333-3333-333333333333" &&
+      output.workload_identity_owner_object_ids[1] == "44444444-4444-4444-4444-444444444444"
+    )
+    error_message = "Additional owners must be preserved while the authenticated owner is included exactly once."
   }
 }
 

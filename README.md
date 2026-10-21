@@ -188,6 +188,8 @@ When the bundle is enabled, `workload_identity_client_secret` returns null so th
 
 The workload identity defaults to the product-guide baseline `Owner` role at `/subscriptions/<azure_subscription_id>`. This is highly privileged: it can manage all subscription resources and delegate access. For production least privilege, replace `workload_identity_role_names` with approved narrower roles and set `workload_identity_scope` to a resource group/resource ID. Set the role list to `[]` to create credentials without an assignment. To disable identity and local secret generation entirely, set all three credential switches above to `false`.
 
+The authenticated AzureAD principal is always set as an explicit owner of the created Entra application. This is required for reliable read/update/delete lifecycle operations when the deployer uses `Application.ReadWrite.OwnedBy`; creating an application does not make ownership safe to assume. Add break-glass or team-owned Entra object IDs with `workload_identity_additional_owner_object_ids`; the authenticated principal remains included and duplicates are removed. Application owners are separate from Azure subscription RBAC assignments.
+
 ### Intermittent Entra service-principal creation 403
 
 The identity module waits `30s` between creating the Entra application and creating its service principal. This mitigates a known intermittent Microsoft Graph consistency/authorization convergence failure where a newly created local application is briefly rejected as not local, particularly with `Application.ReadWrite.OwnedBy` and workload identity federation. The module reuses the same application; it does not broaden permissions or create replacement applications. Override with `workload_identity_graph_propagation_delay` (`1m`, for example), or set `0s` to disable.
@@ -198,7 +200,7 @@ This delay is a deterministic workaround, not proof that Graph has converged. If
 2. Verify the application object's `appOwnerOrganizationId` equals that tenant.
 3. Retry the same apply after 30 seconds, preserving the existing application in state.
 
-Do not diagnose `servicePrincipalLockConfiguration` unless it is independently present—the module does not configure it. Do not broaden Graph permissions or recreate a new application on every retry. See the tracked upstream reports [microsoftgraph/msgraph-bicep-types#324](https://github.com/microsoftgraph/msgraph-bicep-types/issues/324) and [Azure/azure-powershell#29530](https://github.com/Azure/azure-powershell/issues/29530).
+Do not diagnose `servicePrincipalLockConfiguration` unless it is independently present—the module does not configure it. Do not broaden Graph permissions or recreate a new application on every retry. The explicit owner fixes lifecycle authorization after convergence; it does not eliminate Graph propagation time. See the tracked upstream reports [microsoftgraph/msgraph-bicep-types#324](https://github.com/microsoftgraph/msgraph-bicep-types/issues/324) and [Azure/azure-powershell#29530](https://github.com/Azure/azure-powershell/issues/29530).
 
 ## Hosted/managed CCF registration
 

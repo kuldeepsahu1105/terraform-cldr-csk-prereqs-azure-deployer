@@ -7,6 +7,7 @@ resource "azuread_application" "this" {
   count = var.create_identity ? 1 : 0
 
   display_name = local.display_name
+  owners       = var.owner_object_ids
 }
 
 resource "time_sleep" "application_graph_propagation" {

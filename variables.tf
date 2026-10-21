@@ -497,6 +497,20 @@ variable "workload_identity_display_name" {
   default     = ""
 }
 
+variable "workload_identity_additional_owner_object_ids" {
+  type        = set(string)
+  description = "Additional Microsoft Entra object IDs that own the workload application. The authenticated deployer principal is always included and duplicates are removed."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for object_id in var.workload_identity_additional_owner_object_ids :
+      can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", object_id))
+    ])
+    error_message = "Every workload_identity_additional_owner_object_ids value must be a UUID."
+  }
+}
+
 variable "workload_identity_role_names" {
   type        = set(string)
   description = "Azure built-in roles assigned to the workload service principal. Defaults to the product-guide Owner baseline; set [] for no assignment or use narrower approved roles."

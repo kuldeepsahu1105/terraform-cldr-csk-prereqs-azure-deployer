@@ -25,3 +25,7 @@ output "resource_names" {
 output "graph_propagation_delay" {
   value = var.create_identity ? time_sleep.application_graph_propagation[0].create_duration : null
 }
+
+output "owner_object_ids" {
+  value = var.create_identity ? sort(tolist(var.owner_object_ids)) : []
+}

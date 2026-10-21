@@ -113,6 +113,7 @@ module "identity" {
   prefix                     = var.prefix
   create_identity            = var.create_workload_identity
   display_name               = var.workload_identity_display_name
+  owner_object_ids           = setunion(var.workload_identity_additional_owner_object_ids, [data.azuread_client_config.current.object_id])
   role_names                 = var.workload_identity_role_names
   role_scope                 = local.workload_role_scope
   create_client_secret       = var.create_workload_identity_secret

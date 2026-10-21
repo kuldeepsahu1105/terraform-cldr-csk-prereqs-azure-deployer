@@ -93,6 +93,11 @@ output "workload_identity_object_id" {
   value       = module.identity.service_principal_object_id
 }
 
+output "workload_identity_owner_object_ids" {
+  description = "Effective Entra application owner object IDs, including the authenticated deployer principal."
+  value       = module.identity.owner_object_ids
+}
+
 output "workload_identity_client_secret" {
   description = "Created workload identity secret when no local credential bundle is requested. Null when the bundle is enabled."
   value       = var.write_local_azure_credentials ? null : module.identity.client_secret

@@ -42,6 +42,7 @@ locals {
     identity = {
       client_id                   = module.identity.client_id
       service_principal_object_id = module.identity.service_principal_object_id
+      owner_object_ids            = module.identity.owner_object_ids
       role_assignments            = local.workload_role_assignments
     }
     admin = {
@@ -60,6 +61,7 @@ locals {
     identity = {
       client_id                = module.identity.client_id
       object_id                = module.identity.service_principal_object_id
+      owner_object_ids         = module.identity.owner_object_ids
       client_secret            = module.identity.client_secret
       client_secret_expires_at = module.identity.client_secret_expiry
     }

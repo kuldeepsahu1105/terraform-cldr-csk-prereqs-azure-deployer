@@ -10,6 +10,10 @@ variable "display_name" {
   type = string
 }
 
+variable "owner_object_ids" {
+  type = set(string)
+}
+
 variable "role_names" {
   type = set(string)
 }
