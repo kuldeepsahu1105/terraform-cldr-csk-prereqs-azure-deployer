@@ -98,6 +98,11 @@ run "credential_handoff_defaults_enabled" {
     )
     error_message = "Default resource and artifact names must derive deterministically from prefix."
   }
+
+  assert {
+    condition     = output.workload_identity_graph_propagation_delay == "30s"
+    error_message = "Default workload identity must use the documented 30-second Graph propagation delay."
+  }
 }
 
 run "credential_handoff_can_be_disabled" {
@@ -212,6 +217,20 @@ run "invalid_prefix_is_rejected" {
   }
 
   expect_failures = [var.prefix]
+}
+
+run "graph_propagation_delay_can_be_overridden" {
+  command = plan
+
+  variables {
+    prefix                                    = "test"
+    workload_identity_graph_propagation_delay = "1m"
+  }
+
+  assert {
+    condition     = output.workload_identity_graph_propagation_delay == "1m"
+    error_message = "Graph propagation delay override must be preserved."
+  }
 }
 
 run "zero_uuid_placeholders_are_rejected" {

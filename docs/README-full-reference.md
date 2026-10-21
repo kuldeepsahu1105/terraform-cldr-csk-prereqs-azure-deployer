@@ -149,6 +149,14 @@ The generated workload identity defaults to `workload_identity_role_names = ["Ow
 
 The generated secret is held in Terraform state and, by default, the local bundle. Use an encrypted remote backend with tightly restricted access and rotate it.
 
+### Microsoft Graph application-to-service-principal convergence
+
+The module creates one `azuread_application`, waits `workload_identity_graph_propagation_delay` (default `30s`), and then creates `azuread_service_principal` from the same application client ID. The delay mitigates an upstream intermittent Graph 403 in which a newly created local application is briefly reported as not local, notably under `Application.ReadWrite.OwnedBy` and WIF. It is a workaround for eventual authorization/consistency convergence, not a root-cause fix or general retry mechanism.
+
+Before treating the failure as cross-tenant, verify the Graph access token `tid` and application `appOwnerOrganizationId` both match the intended tenant. The module does not configure `servicePrincipalLockConfiguration`; its mere mention in Graph responses is not evidence that a lock caused the failure. For the exact intermittent 403, retry the unchanged apply after the delay so Terraform reuses the application already in state. Do not broaden permissions or create a new application per attempt.
+
+Upstream evidence: [microsoftgraph/msgraph-bicep-types#324](https://github.com/microsoftgraph/msgraph-bicep-types/issues/324) and [Azure/azure-powershell#29530](https://github.com/Azure/azure-powershell/issues/29530).
+
 ## Local credential handoff
 
 `write_local_azure_credentials` defaults to true for downstream systems that cannot yet consume federated identity or a secret manager. Its dependency validation requires the other two default-on switches:

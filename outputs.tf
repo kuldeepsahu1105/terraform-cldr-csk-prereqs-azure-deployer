@@ -104,6 +104,11 @@ output "workload_identity_role_assignments" {
   value       = local.workload_role_assignments
 }
 
+output "workload_identity_graph_propagation_delay" {
+  description = "Configured delay between Entra application and service-principal creation."
+  value       = module.identity.graph_propagation_delay
+}
+
 output "azure_credentials_bundle_enabled" {
   description = "Whether the sensitive local Azure credential bundle was requested."
   value       = var.write_local_azure_credentials

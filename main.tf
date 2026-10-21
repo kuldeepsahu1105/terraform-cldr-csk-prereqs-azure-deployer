@@ -118,6 +118,7 @@ module "identity" {
   create_client_secret       = var.create_workload_identity_secret
   client_secret_display_name = var.workload_identity_secret_display_name
   secret_end_date_relative   = var.workload_identity_secret_end_date_relative
+  graph_propagation_delay    = var.workload_identity_graph_propagation_delay
 }
 
 module "hosted_ccf_registration" {

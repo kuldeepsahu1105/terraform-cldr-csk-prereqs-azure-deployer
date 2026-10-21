@@ -531,6 +531,17 @@ variable "workload_identity_secret_end_date_relative" {
   default     = "2160h"
 }
 
+variable "workload_identity_graph_propagation_delay" {
+  type        = string
+  description = "Delay after Entra application creation before service-principal creation, mitigating an intermittent Microsoft Graph consistency/authorization 403. Set 0s to disable."
+  default     = "30s"
+
+  validation {
+    condition     = can(regex("^[0-9]+(s|m)$", var.workload_identity_graph_propagation_delay))
+    error_message = "workload_identity_graph_propagation_delay must be a Terraform duration in whole seconds or minutes, for example 30s or 1m."
+  }
+}
+
 variable "workload_identity_secret_display_name" {
   type        = string
   description = "Entra workload password display name. Empty derives <prefix>-terraform-managed."

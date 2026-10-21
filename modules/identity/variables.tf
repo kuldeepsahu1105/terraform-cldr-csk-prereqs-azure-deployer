@@ -29,3 +29,7 @@ variable "client_secret_display_name" {
 variable "secret_end_date_relative" {
   type = string
 }
+
+variable "graph_propagation_delay" {
+  type = string
+}

@@ -21,3 +21,7 @@ output "resource_names" {
     secret_display_name      = local.client_secret_display_name
   }
 }
+
+output "graph_propagation_delay" {
+  value = var.create_identity ? time_sleep.application_graph_propagation[0].create_duration : null
+}

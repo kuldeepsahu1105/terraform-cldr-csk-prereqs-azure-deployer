@@ -9,10 +9,20 @@ resource "azuread_application" "this" {
   display_name = local.display_name
 }
 
+resource "time_sleep" "application_graph_propagation" {
+  count = var.create_identity ? 1 : 0
+
+  create_duration = var.graph_propagation_delay
+
+  depends_on = [azuread_application.this]
+}
+
 resource "azuread_service_principal" "this" {
   count = var.create_identity ? 1 : 0
 
   client_id = azuread_application.this[0].client_id
+
+  depends_on = [time_sleep.application_graph_propagation]
 }
 
 resource "time_static" "client_secret_created" {

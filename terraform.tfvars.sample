@@ -43,6 +43,8 @@ create_workload_identity        = true
 workload_identity_role_names    = ["Owner"]
 workload_identity_scope         = ""
 create_workload_identity_secret = true
+# Mitigates intermittent Microsoft Graph propagation/authorization 403s.
+workload_identity_graph_propagation_delay = "30s"
 
 # Writes <prefix>-azure-credentials.json at mode 0600. Transfer through an
 # approved secret channel, then delete locally and rotate/revoke as required.
