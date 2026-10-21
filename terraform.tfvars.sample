@@ -6,8 +6,11 @@ location = "eastus"
 
 # Automation alternative:
 # azure_authentication_mode = "service_principal"
-# Set ARM_SUBSCRIPTION_ID, ARM_TENANT_ID, ARM_CLIENT_ID, ARM_CLIENT_SECRET.
-# Never put azure_client_secret in this file.
+# Set ARM_SUBSCRIPTION_ID, ARM_TENANT_ID, and ARM_CLIENT_ID.
+# Export ARM_CLIENT_SECRET separately in the Terraform terminal/CI secret store:
+#   read -rsp "Azure deployment client secret: " ARM_CLIENT_SECRET
+#   export ARM_CLIENT_SECRET
+# Never put azure_client_secret in this file or pass it with -var.
 
 private_subnets = {
   workers-1 = {
