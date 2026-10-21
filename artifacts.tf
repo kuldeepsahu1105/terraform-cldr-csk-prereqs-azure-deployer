@@ -1,5 +1,5 @@
 locals {
-  workload_role_scope = var.workload_identity_scope != "" ? var.workload_identity_scope : "/subscriptions/${var.azure_subscription_id}"
+  workload_role_scope = var.workload_identity_scope != "" ? var.workload_identity_scope : "/subscriptions/${local.effective_subscription_id}"
   workload_role_assignments = var.create_workload_identity ? [
     for role_name in sort(tolist(var.workload_identity_role_names)) : {
       name  = role_name
@@ -15,8 +15,8 @@ locals {
     cloud           = "azure"
     prefix          = var.prefix
     location        = local.resource_group.location
-    subscription_id = var.azure_subscription_id
-    tenant_id       = var.azure_tenant_id
+    subscription_id = local.effective_subscription_id
+    tenant_id       = local.effective_tenant_id
     resource_group = {
       id   = local.resource_group.id
       name = local.resource_group.name
@@ -55,8 +55,8 @@ locals {
     schema_version  = 1
     cloud           = "azure"
     provider        = "azurerm"
-    tenant_id       = var.azure_tenant_id
-    subscription_id = var.azure_subscription_id
+    tenant_id       = local.effective_tenant_id
+    subscription_id = local.effective_subscription_id
     identity = {
       client_id                = module.identity.client_id
       object_id                = module.identity.service_principal_object_id

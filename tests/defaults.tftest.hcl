@@ -1,10 +1,55 @@
-mock_provider "azurerm" {}
+mock_provider "azurerm" {
+  mock_data "azurerm_client_config" {
+    defaults = {
+      subscription_id = "00000000-0000-0000-0000-000000000000"
+      tenant_id       = "00000000-0000-0000-0000-000000000000"
+    }
+  }
+}
 
 mock_provider "azuread" {}
 
 mock_provider "local" {}
 
 mock_provider "time" {}
+
+run "azure_cli_auth_requires_no_app_credentials" {
+  command = plan
+
+  variables {
+    prefix = "test"
+  }
+
+  assert {
+    condition     = output.azure_authentication_mode == "azure_cli"
+    error_message = "Azure CLI authentication must be the default."
+  }
+
+  assert {
+    condition = (
+      output.azure_subscription_id == "00000000-0000-0000-0000-000000000000" &&
+      output.azure_tenant_id == "00000000-0000-0000-0000-000000000000"
+    )
+    error_message = "Azure CLI mode must discover subscription and tenant IDs from the provider session."
+  }
+}
+
+run "service_principal_auth_remains_available" {
+  command = plan
+
+  variables {
+    prefix                    = "test"
+    azure_authentication_mode = "service_principal"
+    azure_subscription_id     = "00000000-0000-0000-0000-000000000000"
+    azure_tenant_id           = "00000000-0000-0000-0000-000000000000"
+    azure_client_id           = "00000000-0000-0000-0000-000000000000"
+  }
+
+  assert {
+    condition     = output.azure_authentication_mode == "service_principal"
+    error_message = "Service-principal authentication must remain selectable."
+  }
+}
 
 run "credential_handoff_defaults_enabled" {
   command = plan

@@ -1,5 +1,7 @@
 locals {
-  resource_group_name = var.resource_group_name != "" ? var.resource_group_name : "${var.prefix}-csk-prereqs-rg"
+  resource_group_name       = var.resource_group_name != "" ? var.resource_group_name : "${var.prefix}-csk-prereqs-rg"
+  effective_subscription_id = coalesce(var.azure_subscription_id, data.azurerm_client_config.current.subscription_id)
+  effective_tenant_id       = coalesce(var.azure_tenant_id, data.azurerm_client_config.current.tenant_id)
   common_tags = merge({
     ManagedBy   = "Terraform"
     Owner       = var.owner
@@ -74,7 +76,7 @@ module "storage" {
   prefix                 = var.prefix
   location               = local.resource_group.location
   resource_group_name    = local.resource_group.name
-  subscription_id        = var.azure_subscription_id
+  subscription_id        = local.effective_subscription_id
   create_storage_account = var.create_storage_account
   storage_account_name   = var.storage_account_name
   create_blob_container  = var.create_blob_container
@@ -128,10 +130,10 @@ module "hosted_ccf_registration" {
   robot_access_key          = var.ccf_robot_access_key
   robot_secret_key          = var.ccf_robot_secret_key
   cloud_credential_name     = var.ccf_cloud_credential_name
-  azure_client_id           = var.azure_client_id
-  azure_client_secret       = var.azure_client_secret
-  azure_tenant_id           = var.azure_tenant_id
-  azure_subscription_id     = var.azure_subscription_id
+  azure_client_id           = module.identity.client_id
+  azure_client_secret       = module.identity.client_secret
+  azure_tenant_id           = local.effective_tenant_id
+  azure_subscription_id     = local.effective_subscription_id
   registration_path         = var.ccf_registration_path
   registration_method       = var.ccf_registration_method
   registration_headers_json = var.ccf_registration_headers_json

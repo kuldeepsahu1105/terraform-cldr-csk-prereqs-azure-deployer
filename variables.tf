@@ -26,39 +26,56 @@ variable "tags" {
   default     = {}
 }
 
-variable "azure_subscription_id" {
+variable "azure_authentication_mode" {
   type        = string
-  description = "Azure subscription ID used by the providers."
+  description = "Provider authentication mode: azure_cli uses the active az login; service_principal uses explicit variables or ARM_* environment variables."
+  default     = "azure_cli"
 
   validation {
-    condition     = can(regex("^[0-9a-fA-F-]{36}$", var.azure_subscription_id))
-    error_message = "azure_subscription_id must be a UUID."
+    condition     = contains(["azure_cli", "service_principal"], var.azure_authentication_mode)
+    error_message = "azure_authentication_mode must be azure_cli or service_principal."
+  }
+}
+
+variable "azure_subscription_id" {
+  type        = string
+  description = "Optional Azure subscription ID. In azure_cli mode, set ARM_SUBSCRIPTION_ID from az account show; in service_principal mode it may also come from ARM_SUBSCRIPTION_ID."
+  default     = null
+  nullable    = true
+
+  validation {
+    condition     = var.azure_subscription_id == null || can(regex("^[0-9a-fA-F-]{36}$", var.azure_subscription_id))
+    error_message = "azure_subscription_id must be null or a UUID."
   }
 }
 
 variable "azure_tenant_id" {
   type        = string
-  description = "Microsoft Entra tenant ID used by the providers."
+  description = "Optional Microsoft Entra tenant ID. Azure CLI mode discovers it from the active account; service-principal mode may use ARM_TENANT_ID."
+  default     = null
+  nullable    = true
 
   validation {
-    condition     = can(regex("^[0-9a-fA-F-]{36}$", var.azure_tenant_id))
-    error_message = "azure_tenant_id must be a UUID."
+    condition     = var.azure_tenant_id == null || can(regex("^[0-9a-fA-F-]{36}$", var.azure_tenant_id))
+    error_message = "azure_tenant_id must be null or a UUID."
   }
 }
 
 variable "azure_client_id" {
   type        = string
-  description = "Microsoft Entra application/client ID used by the providers."
+  description = "Optional deployment service-principal client ID. Not used in azure_cli mode; service-principal mode may use ARM_CLIENT_ID."
+  default     = null
+  nullable    = true
 
   validation {
-    condition     = can(regex("^[0-9a-fA-F-]{36}$", var.azure_client_id))
-    error_message = "azure_client_id must be a UUID."
+    condition     = var.azure_client_id == null || can(regex("^[0-9a-fA-F-]{36}$", var.azure_client_id))
+    error_message = "azure_client_id must be null or a UUID."
   }
 }
 
 variable "azure_client_secret" {
   type        = string
-  description = "Microsoft Entra client secret used by the providers. Prefer ARM_CLIENT_SECRET instead of a tfvars file."
+  description = "Optional deployment service-principal secret. Not used in azure_cli mode; prefer ARM_CLIENT_SECRET in service-principal mode."
   sensitive   = true
   default     = null
   nullable    = true

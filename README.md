@@ -9,21 +9,23 @@ The default deployment creates a private resource group/VNet with two private su
 Prerequisites:
 
 - Terraform `>= 1.9`
+- Azure CLI with an authenticated account (`az login`)
 - An active Azure subscription
-- A Microsoft Entra application/client ID, tenant ID, client secret, and subscription ID
-- A service principal with sufficient Azure RBAC at the intended scope
-- Sufficient Microsoft Graph/Entra permission to create applications, service principals, and passwords (Azure subscription Owner alone does not grant directory permissions)
+- The signed-in user must have sufficient Azure RBAC and Microsoft Graph/Entra permission to create the default resources, application, service principal, password, and role assignment
 
-Authenticate without putting the client secret in a file:
+Default interactive authentication requires no deployment app ID or secret:
 
 ```bash
-export ARM_SUBSCRIPTION_ID="<subscription-id>"
-export ARM_TENANT_ID="<tenant-id>"
-export ARM_CLIENT_ID="<client-id>"
-export ARM_CLIENT_SECRET="<client-secret>"
+az login
+az account set --subscription "<subscription-id-or-name>"
+
+# AzureRM v4 requires an explicit target subscription. This is the closest
+# Azure equivalent to exporting credentials from an AWS CLI profile; the
+# actual access token stays in the Azure CLI cache and is refreshed by az.
+export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
 
 cp terraform.tfvars.sample terraform.tfvars.dev
-# Set prefix and the three non-secret Azure IDs in terraform.tfvars.dev.
+# Set prefix and feature flags. No app/client credential is required.
 
 terraform init
 terraform workspace new dev
@@ -31,7 +33,9 @@ terraform plan -var-file=terraform.tfvars.dev
 terraform apply -var-file=terraform.tfvars.dev
 ```
 
-The provider variables may also be supplied with `TF_VAR_azure_*`. Never commit a secret-bearing tfvars file. The generated prerequisites JSON intentionally contains IDs and endpoints only—never client secrets, robot credentials, access keys, or storage keys.
+`azure_authentication_mode = "azure_cli"` is the default. The providers discover the tenant and current identity from `az login`; Terraform exports the effective subscription and tenant IDs to non-secret metadata. There is no need to copy the temporary token returned by `az account get-access-token`.
+
+For unattended automation, set `azure_authentication_mode = "service_principal"` and use `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID`, `ARM_CLIENT_ID`, and `ARM_CLIENT_SECRET`. Do not put the secret in tfvars. Prefer OIDC/workload federation over a long-lived deployment secret when the execution platform supports it.
 
 ## Deployment models
 
@@ -80,11 +84,24 @@ Private DNS link names use `<prefix>-<zone-hash>-link`; public/private DNS zone 
 
 ## Azure credentials and RBAC
 
-### CLI workflow
+### Azure CLI workflow (default)
 
 ```bash
 az login
 az account set --subscription "<subscription-id>"
+export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+terraform plan -var-file=terraform.tfvars.dev
+```
+
+Azure has no direct `eval "$(aws configure export-credentials --format env)"` equivalent for this use case. `az login` stores refreshable tokens in the CLI cache, and both Terraform providers use that session directly. Export only the target subscription ID; do not evaluate or export the raw access-token JSON.
+
+### Service-principal workflow (automation)
+
+```bash
+export ARM_SUBSCRIPTION_ID="<subscription-id>"
+export ARM_TENANT_ID="<tenant-id>"
+export ARM_CLIENT_ID="<client-id>"
+export ARM_CLIENT_SECRET="<client-secret>"
 
 az ad app create --display-name "<prefix>-terraform"
 az ad sp create --id "<application-client-id>"
@@ -95,13 +112,17 @@ az role assignment create \
   --assignee "<application-client-id>" \
   --role Owner \
   --scope "/subscriptions/<subscription-id>"
+
+terraform plan \
+  -var='azure_authentication_mode=service_principal' \
+  -var-file=terraform.tfvars.dev
 ```
 
-`Owner` at subscription scope is the broad product-guide baseline, not a least-privilege recommendation. Production teams should derive and approve narrower custom/built-in roles from the enabled features and restrict the assignment to a resource group where possible. Identity creation and role assignment additionally require appropriate Microsoft Graph and Azure RBAC permissions.
+Create the deployment service principal before exporting its values. `Owner` at subscription scope is the broad product-guide baseline, not a least-privilege recommendation. Production teams should derive and approve narrower custom/built-in roles from the enabled features and restrict the assignment to a resource group where possible. Identity creation and role assignment additionally require appropriate Microsoft Graph and Azure RBAC permissions.
 
 ### Portal workflow
 
-1. Confirm the target subscription is active in **Subscriptions**.
+1. Confirm the target subscription is active in **Subscriptions**. For local use, sign in with `az login`; an app registration is not required for provider authentication.
 2. In **Microsoft Entra ID > App registrations**, create an application and record its application/client and directory/tenant IDs.
 3. Create a client secret under **Certificates & secrets** and store the value immediately in a secret manager.
 4. In the subscription or target resource group, open **Access control (IAM)** and assign the service principal. Use Owner only when required by the approved Cloudera workflow; prefer a reviewed least-privilege role.
@@ -168,7 +189,7 @@ make validate
 make check
 ```
 
-CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate`, mocked default Owner/subscription-scope and override tests, and repository secret/artifact checks. Pre-commit runs Terraform formatting, validation, and terraform-docs generation.
+CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate`, mocked Azure CLI/service-principal authentication plus default Owner/subscription-scope and override tests, and repository secret/artifact checks. Pre-commit runs Terraform formatting, validation, and terraform-docs generation.
 
 <!-- BEGIN_TF_DOCS -->
 <!-- END_TF_DOCS -->

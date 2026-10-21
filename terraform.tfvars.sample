@@ -1,12 +1,13 @@
-# Non-secret identifiers. Prefer ARM_* environment variables where supported.
-prefix                = "cskdev"
-location              = "eastus"
-azure_subscription_id = "00000000-0000-0000-0000-000000000000"
-azure_tenant_id       = "00000000-0000-0000-0000-000000000000"
-azure_client_id       = "00000000-0000-0000-0000-000000000000"
+# Default: authenticate from `az login`; no app/client ID or secret required.
+# Export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)" before
+# Terraform because AzureRM v4 requires an explicit target subscription.
+prefix   = "cskdev"
+location = "eastus"
 
-# Never put azure_client_secret in this file. Use ARM_CLIENT_SECRET or:
-# export TF_VAR_azure_client_secret='<secret>'
+# Automation alternative:
+# azure_authentication_mode = "service_principal"
+# Set ARM_SUBSCRIPTION_ID, ARM_TENANT_ID, ARM_CLIENT_ID, ARM_CLIENT_SECRET.
+# Never put azure_client_secret in this file.
 
 private_subnets = {
   workers-1 = {

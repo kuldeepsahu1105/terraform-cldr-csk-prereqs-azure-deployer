@@ -99,12 +99,34 @@ Storage access keys are not outputs. Use a separate, reviewed secret-delivery wo
 
 ## Identity and access
 
-There are two distinct identities:
+There are two distinct identity concerns:
 
-1. **Terraform deployment service principal**: passed to the `azurerm` and `azuread` providers. It must already exist.
+1. **Terraform deployment identity**: by default the active `az login` user; for automation it can be an existing service principal selected with `azure_authentication_mode = "service_principal"`.
 2. **Downstream workload service principal**: created by default with a password for later CCF/AWC handoff.
 
-The product-guide baseline may specify subscription-level Owner for the deployment principal. That grants Azure resource management and access delegation, but it does not grant Microsoft Graph/Entra directory permission. Because the default now creates an application, service principal, and password, the deployment identity also needs an approved directory role or admin-consented Microsoft Graph application permission sufficient for those operations. Prefer the narrowest approved directory permission and resource-group Azure scope.
+In default `azure_cli` mode:
+
+```bash
+az login
+az account set --subscription "<subscription-id-or-name>"
+export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+```
+
+AzureRM v4 requires an explicit target subscription, while tenant and authentication are discovered from the CLI session. Azure CLI maintains and refreshes its token cache, so there is no supported need to `eval` access-token environment variables as with `aws configure export-credentials`. Avoid exporting the raw result of `az account get-access-token`.
+
+For unattended automation:
+
+```bash
+export ARM_SUBSCRIPTION_ID="..."
+export ARM_TENANT_ID="..."
+export ARM_CLIENT_ID="..."
+export ARM_CLIENT_SECRET="..."
+terraform plan -var='azure_authentication_mode=service_principal'
+```
+
+Provider arguments are nullable so standard `ARM_*` environment variables remain usable. Prefer workload federation/OIDC on CI platforms when available.
+
+The product-guide baseline may specify subscription-level Owner for the deployment identity. That grants Azure resource management and access delegation, but it does not grant Microsoft Graph/Entra directory permission. Because the default creates an application, service principal, and password, the signed-in user or automation identity also needs an approved directory role or admin-consented Microsoft Graph application permission sufficient for those operations. Prefer the narrowest approved directory permission and resource-group Azure scope.
 
 The generated workload identity defaults to `workload_identity_role_names = ["Owner"]`. An empty `workload_identity_scope` resolves to `/subscriptions/<azure_subscription_id>`, matching the broad product-guide baseline. Owner can manage every resource and delegate access across the subscription; it is not a least-privilege recommendation. Replace the role set and scope with product-verified controls wherever possible. Common narrower resource roles may include Network Contributor, Storage Account Contributor, or DNS Zone Contributor, subject to the actual CCF contract. Set `workload_identity_role_names = []` to create the identity/secret without any Azure RBAC assignment.
 
@@ -217,6 +239,6 @@ Azure-native resource names differ from GCP, but the root surfaces the same sema
 
 ## CI and documentation
 
-The GitHub Actions workflow authenticates to no Azure subscription; it initializes providers with `-backend=false`, validates syntax/provider schemas, and uses mocked providers to test default Owner/subscription scope, explicit empty roles, a narrower Contributor/resource-group override, and complete credential opt-out without creating credentials or writing a real bundle. Real plans belong in an environment-specific pipeline using OIDC or secret-manager-backed service-principal credentials.
+The GitHub Actions workflow authenticates to no Azure subscription; it initializes providers with `-backend=false`, validates syntax/provider schemas, and uses mocked providers to test secretless Azure CLI inputs, service-principal selection, default Owner/subscription scope, explicit empty roles, a narrower Contributor/resource-group override, and complete credential opt-out without creating credentials or writing a real bundle. Real plans belong in an environment-specific pipeline using OIDC or secret-manager-backed service-principal credentials.
 
 `terraform-docs` markers are intentionally omitted from this prose reference. Run `terraform-docs .` for generated input/output tables or enable the configured pre-commit hook when a generated reference section is added.

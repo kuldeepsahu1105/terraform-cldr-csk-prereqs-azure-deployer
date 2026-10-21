@@ -3,6 +3,21 @@ output "resource_group_name" {
   value       = local.resource_group.name
 }
 
+output "azure_authentication_mode" {
+  description = "Configured Azure provider authentication mode."
+  value       = var.azure_authentication_mode
+}
+
+output "azure_subscription_id" {
+  description = "Effective Azure subscription ID."
+  value       = local.effective_subscription_id
+}
+
+output "azure_tenant_id" {
+  description = "Effective Microsoft Entra tenant ID."
+  value       = local.effective_tenant_id
+}
+
 output "resource_group_id" {
   description = "Resource group ID."
   value       = local.resource_group.id
