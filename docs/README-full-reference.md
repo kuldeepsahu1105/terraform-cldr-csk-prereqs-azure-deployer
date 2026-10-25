@@ -1,5 +1,201 @@
 # Full reference
 
+## Configuration and pre-run checklists
+
+Run commands from the repository root. Use the [README quick start](../README.md#quick-start)
+for authentication and the [secret export runbook](../README.md#secret-export-runbook)
+for secret input. The same root module supports new or existing networks, optional
+administration/storage/DNS, and the hosted CCF manual interface; there is no
+separate deployment script or `.env` template.
+
+### Edit source configuration, not generated files
+
+Create the environment-specific file once; do not copy over an existing configuration:
+
+```bash
+cp terraform.tfvars.sample terraform.tfvars.dev
+vi terraform.tfvars.dev
+```
+
+Press `i` to enter insert mode. Press `Esc`, type `:wq`, and press Enter to save
+and quit. To discard unsaved changes, use `Esc`, `:q!`, Enter.
+
+`terraform.tfvars.sample` is the tracked template; edit the local
+`terraform.tfvars.dev` copy for a deployment. `variables.tf` defines the actual
+input names, types, defaults, and validation; `providers.tf`, `main.tf`, and
+`modules/` implement them and are not per-environment configuration files.
+`terraform.tfvars.dev` is gitignored. Other custom filenames are not necessarily
+ignored: verify with `git check-ignore <filename>` before saving sensitive data.
+
+Never hand-edit generated `terraform.tfstate`/`terraform.tfstate.*`, `.terraform/`,
+saved `*.tfplan` plans, `<prefix>-csk-prereqs.json`,
+`<prefix>-cost-assumptions.txt`, or `<prefix>-azure-credentials.json`.
+Change source inputs and regenerate through a reviewed Terraform run instead.
+Do not manually edit `.terraform.lock.hcl` or the README's `BEGIN_TF_DOCS` /
+`END_TF_DOCS` section; use Terraform or the existing `make docs` target respectively.
+The credential bundle, plans, and state can contain plaintext secrets even when
+console output is redacted; never print, paste, or commit them.
+
+### Authentication and input loading
+
+| Workflow | Verify before running |
+|---|---|
+| Default interactive Azure CLI | `azure_authentication_mode = "azure_cli"` (or omit it); run `az login`, select the intended subscription with `az account set`, then export `ARM_SUBSCRIPTION_ID` from `az account show --query id -o tsv`. No deployment client ID or secret is required. |
+| Existing deployment service principal | Set `azure_authentication_mode = "service_principal"` in `terraform.tfvars.dev`; provide `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID`, `ARM_CLIENT_ID`, and secret-store-backed `ARM_CLIENT_SECRET` in the Terraform process environment. The principal must already exist and be authorized. |
+| Hosted CCF interface only | In addition to Azure authentication, export `TF_VAR_ccf_robot_access_key` and `TF_VAR_ccf_robot_secret_key` securely when `enable_hosted_ccf_registration = true`. These do not authenticate the Azure providers. |
+
+There is no `.env` loader: Terraform does not read `.env` automatically.
+Use tfvars for non-secret feature settings and environment variables for secrets.
+`TF_VAR_ccf_robot_access_key` supplies the `ccf_robot_access_key` input;
+`TF_VAR_ccf_robot_secret_key` supplies `ccf_robot_secret_key`.
+`ARM_*` variables configure providers; they are not Terraform input overrides.
+Optional `azure_subscription_id`, `azure_tenant_id`, `azure_client_id`, and
+`azure_client_secret` inputs are passed to providers only in service-principal
+mode; explicit non-null inputs take precedence over provider environment values.
+Leave these inputs unset/null when using `ARM_*`; never store `azure_client_secret`
+in tfvars or `-var`. In CLI mode remove stale ID placeholders from every loaded file.
+
+Terraform loads `TF_VAR_<input-name>` first, then `terraform.tfvars`,
+`terraform.tfvars.json`, and `*.auto.tfvars` / `*.auto.tfvars.json` in lexical order,
+then explicit `-var` / `-var-file` options in command-line order (later wins).
+`terraform.tfvars.dev` is **not** auto-loaded: pass
+`-var-file=terraform.tfvars.dev` on every plan/apply invocation. Workspaces select
+state, not a tfvars file or Azure account. A secret left in an auto-loaded file can
+override its `TF_VAR_*` environment value; remove it rather than adding another override.
+
+Replace all `<...>`, `...`, sample `cskdev`, example DNS/resource names, CIDRs, and
+`ssh-ed25519 AAAA...` values with reviewed deployment values where used.
+All-zero Azure UUIDs are rejected. Do not substitute a private SSH key for
+`admin_ssh_public_key`. Use the secret runbook's Bash hidden-input prompts or a CI
+secret store; do not echo secrets, enable shell tracing, or put them in shell history.
+OIDC/federation requires platform/provider-specific setup; selecting
+`service_principal` alone does not configure federation.
+
+### Required and default-on settings
+
+- [ ] **Required input:** set `prefix` (4-16 lowercase letters/digits/hyphens,
+  starting with a letter and ending with a letter/digit). It is the only root
+  variable without a default. Review `location` (default `eastus`), `owner`, and
+  `tags`; a reused resource group's location is used instead of `location`.
+- [ ] **Network defaults:** review `create_resource_group`, `resource_group_name`,
+  `create_vnet`, `vnet_name`, `vnet_address_space`, and `private_subnets`.
+  The sample uses `workers-1` / `workers-2`, unlike the variable defaults
+  `private-1` / `private-2`. Keep subnet keys distinct across private/public maps.
+  Every subnet needs exactly one of `address_prefixes` or `existing_id`;
+  `name` is an optional override. Confirm CIDRs fit the selected VNet without overlap.
+- [ ] **Access and egress:** review `manage_subnet_nsg_associations`,
+  `private_inbound_rules`, and `enable_nat_gateway`. Empty private rules do not
+  remove Azure default NSG rules. Defaults do not establish enterprise routes or
+  internet egress; arrange approved connectivity for downstream installation.
+- [ ] **Privileged default identity:** approve or override
+  `create_workload_identity`, `create_workload_identity_secret`,
+  `write_local_azure_credentials`, `workload_identity_role_names` (default
+  `["Owner"]`), and `workload_identity_scope` (empty means the authenticated
+  subscription). Confirm Azure RBAC and separate Entra permissions.
+  Optional `workload_identity_display_name`,
+  `workload_identity_additional_owner_object_ids`,
+  `workload_identity_secret_display_name`,
+  `workload_identity_secret_end_date_relative` (default `2160h`), and
+  `workload_identity_graph_propagation_delay` (default `30s`) control naming,
+  ownership, lifetime, and convergence. Additional owners are Entra object IDs,
+  not client IDs. Set the role list to `[]` for no assignment; set all three
+  identity/secret/bundle switches false to opt out completely.
+- [ ] **Artifacts:** review `artifact_directory` (default `.`),
+  `write_csk_prereqs_json`, and `write_cost_report` (both default true).
+  Restrict access to the execution host and approve secret-bundle handoff,
+  retention, and rotation before leaving `write_local_azure_credentials` enabled.
+
+### Conditional feature settings in `terraform.tfvars.dev`
+
+Optional features default off; verify each selected row and leave unused features
+disabled. All names below are root Terraform parameters unless shown as map fields.
+
+| Selected workflow | Required values and optional controls to verify |
+|---|---|
+| Reuse resource group | `create_resource_group = false` requires `resource_group_name`. Confirm read/access permissions and its region. |
+| Reuse VNet/subnets | `create_vnet = false` requires `existing_vnet_name`; set `existing_vnet_resource_group_name` if different from the selected resource group. Supply complete subnet `existing_id` values in `private_subnets` / `public_subnets`, not abbreviated `/subscriptions/...` examples. Verify IDs belong to the intended VNet. Set `manage_subnet_nsg_associations = false` for centrally managed associations and leave `enable_nat_gateway = false` unless taking ownership of NAT associations. Reuse still creates NSGs; it does not import the existing network. |
+| Managed private egress | `enable_nat_gateway = true`; review `nat_gateway_idle_timeout_minutes` (4-120, default 10), regional zone support, and costs. It associates every configured private subnet, including reused IDs, without needing a public subnet. |
+| Private/Bastion administration | `create_azure_bastion = true` creates a new `AzureBastionSubnet` even in an existing VNet; verify no conflicting subnet and review `azure_bastion_subnet_cidr` (IPv4 `/26` or larger). For a VM also set `create_admin_vm = true`, valid `admin_vm_subnet_key`, and a complete `admin_ssh_public_key`; review `admin_vm_size` and `admin_username`. Keep `admin_vm_public_ip = false` for private access. Bastion alone does not create a VM or install tools. |
+| Direct public admin VM | In addition to VM inputs, set `admin_vm_public_ip = true`, nonempty restricted `admin_source_cidrs`, and a matching `public_subnets` entry selected by `admin_vm_subnet_key`. The sample has no public subnet. The generated SSH allow rule is on the public NSG only; a private subnet selection does not automatically receive that rule. Approve connectivity/NSGs explicitly, never use unrestricted SSH sources. |
+| Downstream storage | `create_storage_account = true`; optional `storage_account_name` must be globally unique, 3-24 lowercase alphanumeric characters. Review `create_blob_container` (default true), `blob_container_name`, `create_file_share` (default false), `file_share_name`, and `file_share_quota_gb` (1-102400). Set `storage_allowed_subnet_keys` to valid private subnet keys for a deny-by-default firewall and confirm `Microsoft.Storage` service endpoints on those subnets; empty means network access is allowed, not private-only. Private subnet map fields `service_endpoints` and `delegations` configure created subnets only; reused subnets must already meet requirements. This account is not the Terraform backend. |
+| Private DNS | `create_private_dns_zones = true` requires nonempty `private_dns_zone_names`; confirm ownership and names before creating VNet links. |
+| Public DNS and optional delegation | `create_public_dns_zone = true` requires `public_dns_zone_name`. If `create_parent_dns_delegation = true`, also supply existing `parent_dns_zone_name`, `parent_dns_resource_group_name`, and relative child `delegation_record_name`; confirm parent-zone write permission. No delegation occurs by default. |
+| Hosted CCF manual handoff | `enable_hosted_ccf_registration = true` requires HTTPS `ccf_base_url`, `ccf_domain`, `ccf_cloud_credential_name`, and both robot secrets exported as `TF_VAR_*`. Keep `create_workload_identity` and `create_workload_identity_secret` true: Azure client ID/secret come from that module, not from deployment credentials. `hosted_ccf_mode` defaults to `manual`. `contract` additionally requires verified `ccf_registration_path`, `ccf_registration_method`, and valid `ccf_registration_headers_json` / `ccf_registration_payload_json`; supply sensitive JSON through `TF_VAR_*` or a secret store, not tfvars. Neither mode makes a registration API call; contract transport is not implemented. |
+
+**Admin VM pitfall:** the copied sample renames the private subnet keys, so the
+default `admin_vm_subnet_key = "private-1"` is invalid when you enable its VM.
+For a VM on the first sample private subnet, edit the existing file:
+
+```bash
+vi terraform.tfvars.dev
+```
+
+Set `admin_vm_subnet_key = "workers-1"` alongside the VM flag and public key.
+Review `private_inbound_rules` for approved Bastion/private SSH access; the module
+does not automatically add private SSH rules.
+
+### Optional remote state configuration
+
+Without a backend file, Terraform uses local state. For an approved existing
+Azure state account/container, create and edit the actual backend source:
+
+```bash
+cp backend.tf.example backend.tf
+vi backend.tf
+```
+
+Verify backend arguments `resource_group_name`, `storage_account_name`,
+`container_name`, `key`, and `use_azuread_auth`. Replace
+`replacewithstateaccount` and all example names; choose a state key that will not
+collide with another deployment. These are backend settings, **not** root tfvars
+parameters. The state account/container must exist before initialization; the
+optional downstream storage module cannot bootstrap this backend. Authorize
+backend data-plane access separately from resource management permissions.
+Do not add secrets or access keys to `backend.tf` (it is not gitignored).
+Backend authentication is independent of provider input variables, and backend
+metadata is cached under `.terraform/`. Coordinate any existing-state migration;
+do not blindly reinitialize against a different account/key or use `-force-copy`.
+
+### Safe checks and run order
+
+For repository-only checks without Azure login, provisioning, or backend access:
+
+```bash
+terraform fmt -check -recursive
+terraform init -backend=false -input=false
+terraform validate -no-color
+terraform test -no-color
+./scripts/check-repository.sh
+```
+
+These are the existing CI checks (`make init` followed by `make check` is the
+Makefile equivalent). The tests use mocked providers; do not replace them with
+an unreviewed real apply. Initialization downloads modules/providers and writes
+local metadata but does not provision resources. `validate` and mocked tests do
+not load `terraform.tfvars.dev` as a deployment plan, prove Azure permissions,
+check resource availability, or verify a real hosted CCF API.
+
+For an actual deployment, first complete the checklists, authentication, and
+optional backend setup. Then follow this sequence in the same terminal:
+
+```bash
+terraform init -input=false
+terraform workspace select dev || terraform workspace new dev
+terraform workspace show
+terraform validate -no-color
+terraform plan -var-file=terraform.tfvars.dev
+```
+
+After a backend-free check, normal `terraform init` must initialize the real
+backend before a deployment. Verify the shown workspace and Azure subscription;
+`dev` is an example state environment, not an automatic configuration selector.
+A plan contacts Azure and can expose sensitive metadata: review it privately,
+including role scopes, deletions, costs, and local secret files. Stop on errors.
+Only after approval run `terraform apply -var-file=terraform.tfvars.dev` and
+review its confirmation plan again; do not add `-auto-approve`. After changing
+any configuration, repeat validation and plan. This guide's repository-only
+checks do not require running plan or apply.
+
 ## Architecture
 
 ```mermaid
@@ -125,7 +321,9 @@ export ARM_CLIENT_ID="..."
 read -rsp "Azure deployment client secret: " ARM_CLIENT_SECRET
 echo
 export ARM_CLIENT_SECRET
-terraform plan -var='azure_authentication_mode=service_principal'
+terraform plan \
+  -var-file=terraform.tfvars.dev \
+  -var='azure_authentication_mode=service_principal'
 ```
 
 Provider arguments are nullable so standard `ARM_*` environment variables remain usable. Keep non-secret settings in the selected tfvars file, but export `ARM_CLIENT_SECRET` separately in the Terraform process environment. In CI, source it from the platform secret store; never commit it or pass it with `-var`. Prefer workload federation/OIDC on CI platforms when available.

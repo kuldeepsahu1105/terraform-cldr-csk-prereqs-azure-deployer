@@ -25,13 +25,24 @@ az account set --subscription "<subscription-id-or-name>"
 export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
 
 cp terraform.tfvars.sample terraform.tfvars.dev
-# Set prefix and feature flags. No app/client credential is required.
+vi terraform.tfvars.dev
+# Review the pre-run checklist linked below before continuing.
 
+terraform fmt -check -recursive
 terraform init
-terraform workspace new dev
+terraform validate
+terraform workspace select dev || terraform workspace new dev
 terraform plan -var-file=terraform.tfvars.dev
+# Only after reviewing and approving the plan:
 terraform apply -var-file=terraform.tfvars.dev
 ```
+
+In `vi`, press `i` to edit, then `Esc` and `:wq` followed by Enter to save
+and quit; use `Esc`, `:q!`, Enter to discard edits. Review the
+[configuration and pre-run checklists](docs/README-full-reference.md#configuration-and-pre-run-checklists)
+for the exact required, optional, and conditional parameters, backend setup,
+and safe local checks. This repository uses Terraform variable files, not a
+`.env` file: `terraform.tfvars.dev` is loaded only with `-var-file`.
 
 `azure_authentication_mode = "azure_cli"` is the default. The providers discover the tenant and current identity from `az login`; Terraform exports the effective subscription and tenant IDs to non-secret metadata. There is no need to copy the temporary token returned by `az account get-access-token`.
 
@@ -65,8 +76,8 @@ echo
 export ARM_CLIENT_SECRET
 
 terraform plan \
-  -var='azure_authentication_mode=service_principal' \
-  -var-file=terraform.tfvars.dev
+  -var-file=terraform.tfvars.dev \
+  -var='azure_authentication_mode=service_principal'
 ```
 
 In CI, map `ARM_CLIENT_SECRET` from the platform secret store rather than using `read`. Do not place `azure_client_secret` in `.dev`, `*.auto.tfvars`, a command-line `-var`, or committed workflow YAML.
@@ -154,8 +165,8 @@ echo
 export ARM_CLIENT_SECRET
 
 terraform plan \
-  -var='azure_authentication_mode=service_principal' \
-  -var-file=terraform.tfvars.dev
+  -var-file=terraform.tfvars.dev \
+  -var='azure_authentication_mode=service_principal'
 ```
 
 Create and authorize the deployment service principal before exporting its values. `Owner` at subscription scope is the broad product-guide baseline, not a least-privilege recommendation. Production teams should derive and approve narrower custom/built-in roles from the enabled features and restrict the assignment to a resource group where possible. Identity creation and role assignment additionally require appropriate Microsoft Graph and Azure RBAC permissions.
