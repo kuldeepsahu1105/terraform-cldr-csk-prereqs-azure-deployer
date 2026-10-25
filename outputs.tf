@@ -157,7 +157,7 @@ output "csk_prereqs_json_file" {
 }
 
 output "cost_report_file" {
-  description = "Path to the generated cost and assumptions report."
+  description = "Legacy feature/assumption checklist path, not priced costs. Use make cost-report for offline TXT/JSON/CSV."
   value       = var.write_cost_report ? local_file.cost_report[0].filename : null
 }
 

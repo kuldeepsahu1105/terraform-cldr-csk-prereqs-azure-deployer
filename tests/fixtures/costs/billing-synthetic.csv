@@ -1,0 +1,4 @@
+Date,SubscriptionId,ResourceId,CostInBillingCurrency,BillingCurrencyCode,ChargeType,Tags,InvoiceId
+2026-09-01,11111111-1111-1111-1111-111111111111,/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/example/providers/Microsoft.Compute/virtualMachines/example,0.30,USD,Usage,"{""Prefix"":""example""}",synthetic-invoice
+2026-09-02,11111111-1111-1111-1111-111111111111,/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/example/providers/Microsoft.Compute/virtualMachines/example,-0.10,USD,Refund,"{""Prefix"":""example""}",synthetic-invoice
+2026-09-02,11111111-1111-1111-1111-111111111111,/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/other/providers/Microsoft.Compute/virtualMachines/shared,99.00,USD,Usage,{},synthetic-invoice

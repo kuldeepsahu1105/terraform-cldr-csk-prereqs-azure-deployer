@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "currency": "USD",
+  "period": {"start": "2026-10-01", "end": "2026-11-01"},
+  "hours": "744",
+  "inventory_as_of": "2026-10-25T16:33:49Z",
+  "price_source": {
+    "source": "https://prices.azure.com/api/retail/prices?api-version=2023-01-01-preview&$filter=armRegionName%20eq%20%27eastus%27%20and%20armSkuName%20eq%20%27Standard_B2s%27%20and%20priceType%20eq%20%27Consumption%27",
+    "retrieved_at": "2026-10-25T16:33:49Z"
+  },
+  "bindings": {
+    "module.admin.azurerm_linux_virtual_machine.admin[0]::compute": {
+      "selector": {
+        "meterId": "2c57ed84-f939-4f5c-ba90-782349a367b8",
+        "meterName": "B2s",
+        "productName": "Virtual Machines BS Series",
+        "skuName": "B2s",
+        "armSkuName": "Standard_B2s",
+        "serviceName": "Virtual Machines",
+        "armRegionName": "eastus",
+        "unitOfMeasure": "1 Hour"
+      },
+      "assumption": "Synthetic example inventory: one Linux B2s, active all 744 hours in October; no savings-plan discount."
+    }
+  }
+}

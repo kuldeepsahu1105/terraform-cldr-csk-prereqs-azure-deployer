@@ -447,7 +447,14 @@ Do not implement transport until Cloudera supplies authenticated product/partner
 
 ## Cost report
 
-The report lists selected cost drivers rather than embedding prices. Azure retail pricing depends on region, currency, agreement, redundancy, data volume, and time. Evaluate at least NAT Gateway hours/data, Bastion hours/data, VM/managed disk, public IPs, storage capacity/operations/egress, and DNS zones/queries in the Azure Pricing Calculator.
+The legacy Terraform `<prefix>-cost-assumptions.txt` remains a selected-feature
+checklist, not monetary costs. Use the separate offline `make cost-report` CLI for
+provider-priced estimates and separately scoped ActualCost data in TXT/JSON/CSV.
+See [cost reporting](cost-reporting.md) for exact editable paths, authentic
+provider input contracts, usage/unit semantics, billing freshness and safe local
+commands. Unknown rates/usage stay unavailable; partial subtotals are not full
+infrastructure totals. This step never authenticates or queries an Azure account
+and does not run during Terraform apply.
 
 ## State and secrets
 

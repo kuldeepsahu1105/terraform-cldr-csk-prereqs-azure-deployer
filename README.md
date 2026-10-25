@@ -124,6 +124,25 @@ private_subnets = {
 
 Set `manage_subnet_nsg_associations = false` when reused subnets already have centrally managed NSGs. Terraform cannot attach two NSGs to one subnet.
 
+## Infrastructure cost reports
+
+`make cost-report` generates tabular **TXT/CSV and versioned JSON** from a saved
+Terraform plan/state JSON, an operator-supplied Azure Retail Prices snapshot, and
+optionally a Cost Management Cost Details CSV. It runs offline without Azure
+credentials. Estimates use exact meters and explicit usage; billed/ActualCost
+data has its own period, resource/subscription/tag scope and freshness. Missing
+rates or usage remain unavailable, not zero; priced subtotals are never presented
+as complete infrastructure totals.
+Per-resource/type rollups show node role/SKU/count, explicit hours/rates, disk
+specifications and separate billing totals. Optional saved Azure Resource SKUs
+inventory supplies evidenced vCPU/RAM; otherwise those specifications stay null.
+
+See [cost reporting](docs/cost-reporting.md) for exact `vi` paths, input contracts,
+safe commands, provenance and coverage limits. The existing
+`write_cost_report`/`cost_report_file` Terraform interface still produces only the
+backward-compatible `<prefix>-cost-assumptions.txt` checklist; it does not invoke
+the offline CLI or retrieve prices/billing during apply.
+
 ## Prefix-driven naming
 
 One validated lowercase `prefix` drives all default names and the `Prefix`/`Deployment` tags. Explicit name variables and subnet `name` fields remain authoritative.

@@ -1,0 +1,30 @@
+{
+  "format_version": "1.0",
+  "planned_values": {
+    "root_module": {
+      "child_modules": [
+        {
+          "address": "module.admin",
+          "resources": [
+            {
+              "address": "module.admin.azurerm_linux_virtual_machine.admin[0]",
+              "mode": "managed",
+              "type": "azurerm_linux_virtual_machine",
+              "values": {
+                "location": "eastus",
+                "size": "Standard_B2s",
+                "source_image_reference": [
+                  {"publisher": "Canonical", "offer": "ubuntu-24_04-lts", "sku": "server", "version": "latest"}
+                ],
+                "id": "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/example/providers/Microsoft.Compute/virtualMachines/example",
+                "os_disk": [
+                  {"storage_account_type": "Premium_LRS", "disk_size_gb": null}
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -659,7 +659,7 @@ variable "write_csk_prereqs_json" {
 
 variable "write_cost_report" {
   type        = bool
-  description = "Write a human-readable cost/assumption report without making pricing API calls."
+  description = "Write the legacy feature/assumption checklist, not monetary costs. Use make cost-report for offline priced TXT/JSON/CSV reports."
   default     = true
 }
 

@@ -92,6 +92,10 @@ resource "local_file" "cost_report" {
   content  = <<-EOT
   Azure CSK/CCF/AWC prerequisites cost and assumptions
   ====================================================
+  Feature checklist only: NO monetary estimate or billed total.
+  Offline priced TXT/JSON/CSV reports: make cost-report
+  Configuration and safe export instructions: docs/cost-reporting.md
+
   Prefix: ${var.prefix}
   Region: ${local.resource_group.location}
 
@@ -105,7 +109,9 @@ resource "local_file" "cost_report" {
 
   This is an assumptions report, not a quote. Azure retail prices vary by region,
   currency, agreement, redundancy, usage, and date. Review the generated plan in
-  the Azure Pricing Calculator before production approval.
+  the Azure Pricing Calculator before production approval. The separate offline
+  cost-report CLI uses explicit provider exports; Terraform does not fetch prices,
+  query billing, or run that CLI during plan/apply.
   EOT
 
   file_permission = "0600"

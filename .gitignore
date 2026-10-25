@@ -12,6 +12,12 @@ crash.*.log
 *-csk-prereqs.json
 *-cost-assumptions.txt
 *-azure-credentials.json
+*-cost-report.txt
+*-cost-report.json
+*-cost-report.csv
+artifacts/costs/
+__pycache__/
+*.pyc
 
 .DS_Store
 .idea/
