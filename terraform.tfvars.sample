@@ -37,10 +37,11 @@ create_public_dns_zone  = false
 create_private_dns_zones = false
 
 # Downstream identity and local credential bundle are enabled by default.
-# Product-guide baseline: Owner at subscription scope. For least privilege,
-# replace with approved roles/scope; set [] for no role assignment.
+# Product-guide baseline plus blob data-plane access at subscription scope.
+# Storage Blob Data Contributor covers block staging, commit, and listing.
+# For least privilege, replace with approved roles/scope; set [] for no assignment.
 create_workload_identity        = true
-workload_identity_role_names    = ["Owner"]
+workload_identity_role_names    = ["Owner", "Storage Blob Data Contributor"]
 workload_identity_scope         = ""
 create_workload_identity_secret = true
 # Authenticated AzureAD principal is always included; add team/break-glass owners:

@@ -2,7 +2,7 @@
 
 Production-oriented Terraform for the Microsoft Azure infrastructure needed before deploying Cloudera CSK, self-managed CCF, and AWC. It is the Azure peer to the AWS prerequisites deployer, using Azure-native networking, identity, DNS, storage, and administration resources.
 
-The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, subscription-scoped `Owner` assignment, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM, storage, DNS, and hosted CCF registration remain opt-in.
+The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, subscription-scoped `Owner` and `Storage Blob Data Contributor` assignments, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM, storage, DNS, and hosted CCF registration remain opt-in.
 
 ## Quick start
 
@@ -197,7 +197,9 @@ This writes `<prefix>-azure-credentials.json` with `0600` permissions in `artifa
 
 When the bundle is enabled, `workload_identity_client_secret` returns null so the secret is not also exported as a root output. `azure_credentials_file` and its provider-neutral alias `credential_bundle_file` are sensitive path outputs; `credential_bundle_status` is safe to display.
 
-The workload identity defaults to the product-guide baseline `Owner` role at `/subscriptions/<azure_subscription_id>`. This is highly privileged: it can manage all subscription resources and delegate access. For production least privilege, replace `workload_identity_role_names` with approved narrower roles and set `workload_identity_scope` to a resource group/resource ID. Set the role list to `[]` to create credentials without an assignment. To disable identity and local secret generation entirely, set all three credential switches above to `false`.
+The workload identity defaults to the product-guide baseline `Owner` plus `Storage Blob Data Contributor` at `/subscriptions/<azure_subscription_id>`. `Owner` is highly privileged and manages Azure resources and access delegation, but it does not grant Storage data-plane access. `Storage Blob Data Contributor` supplies the built-in blob `read`, `write`, and `delete` data actions (plus `add/action` and `move/action`) used to stage blocks with `Put Block`, commit them with `Put Block List`, retrieve committed/uncommitted blocks with `Get Block List`, and enumerate uncommitted blobs with `List Blobs?include=uncommittedblobs`.
+
+Azure has no S3-style `ListBucketMultipartUploads` permission or upload-ID resource. Block IDs are scoped to a blob: container listing can include blobs with uncommitted blocks, and the client then queries each known blob's block list. Uncommitted blocks omitted from a commit, overwritten by `Put Blob`, or left inactive for a week are garbage collected; there is no separate multipart-abort action to grant. For production least privilege, replace `workload_identity_role_names` with approved narrower roles and set `workload_identity_scope` to an approved resource ID. A storage-only identity can use only `Storage Blob Data Contributor` scoped to the target storage account or container; the module applies one shared scope to every selected role. Set the role list to `[]` to create credentials without an assignment. To disable identity and local secret generation entirely, set all three credential switches above to `false`.
 
 The authenticated AzureAD principal is always set as an explicit owner of the created Entra application. This is required for reliable read/update/delete lifecycle operations when the deployer uses `Application.ReadWrite.OwnedBy`; creating an application does not make ownership safe to assume. Add break-glass or team-owned Entra object IDs with `workload_identity_additional_owner_object_ids`; the authenticated principal remains included and duplicates are removed. Application owners are separate from Azure subscription RBAC assignments.
 
@@ -254,7 +256,7 @@ make validate
 make check
 ```
 
-CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate`, mocked Azure CLI/service-principal authentication plus default Owner/subscription-scope and override tests, and repository secret/artifact checks. Pre-commit runs Terraform formatting, validation, and terraform-docs generation.
+CI runs `terraform fmt -check`, `terraform init -backend=false`, `terraform validate`, mocked Azure CLI/service-principal authentication plus default Owner/Storage Blob Data Contributor subscription-scope and override tests, and repository secret/artifact checks. Pre-commit runs Terraform formatting, validation, and terraform-docs generation.
 
 <!-- BEGIN_TF_DOCS -->
 <!-- END_TF_DOCS -->

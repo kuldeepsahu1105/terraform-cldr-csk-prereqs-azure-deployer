@@ -513,8 +513,8 @@ variable "workload_identity_additional_owner_object_ids" {
 
 variable "workload_identity_role_names" {
   type        = set(string)
-  description = "Azure built-in roles assigned to the workload service principal. Defaults to the product-guide Owner baseline; set [] for no assignment or use narrower approved roles."
-  default     = ["Owner"]
+  description = "Azure built-in roles assigned to the workload service principal. Defaults to the product-guide Owner baseline plus Storage Blob Data Contributor for downstream blob data-plane operations; set [] for no assignment or use narrower approved roles."
+  default     = ["Owner", "Storage Blob Data Contributor"]
 }
 
 variable "workload_identity_scope" {

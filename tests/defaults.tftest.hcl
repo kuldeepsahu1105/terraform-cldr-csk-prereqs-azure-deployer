@@ -81,11 +81,13 @@ run "credential_handoff_defaults_enabled" {
 
   assert {
     condition = (
-      length(output.workload_identity_role_assignments) == 1 &&
+      length(output.workload_identity_role_assignments) == 2 &&
       output.workload_identity_role_assignments[0].name == "Owner" &&
-      output.workload_identity_role_assignments[0].scope == "/subscriptions/11111111-1111-1111-1111-111111111111"
+      output.workload_identity_role_assignments[0].scope == "/subscriptions/11111111-1111-1111-1111-111111111111" &&
+      output.workload_identity_role_assignments[1].name == "Storage Blob Data Contributor" &&
+      output.workload_identity_role_assignments[1].scope == "/subscriptions/11111111-1111-1111-1111-111111111111"
     )
-    error_message = "Default workload identity must receive Owner at subscription scope."
+    error_message = "Default workload identity must receive Owner and Storage Blob Data Contributor at subscription scope."
   }
 
   assert {
