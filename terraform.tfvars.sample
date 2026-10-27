@@ -1,17 +1,70 @@
-# Default: authenticate from `az login`; no app/client ID or secret required.
-# Export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)" before
-# Terraform because AzureRM v4 requires an explicit target subscription.
-prefix   = "cskdev"
+## =============================================================================
+## REQUIRED: DEPLOYMENT IDENTITY AND LOCATION
+## =============================================================================
+
+### UPDATE: Choose one stable deployment prefix.
+### It drives default resource names and generated artifact filenames.
+prefix = "cskdev"
+
+### UPDATE: Select the Azure region for created resources.
 location = "eastus"
 
-# Automation alternative:
-# azure_authentication_mode = "service_principal"
-# Set ARM_SUBSCRIPTION_ID, ARM_TENANT_ID, and ARM_CLIENT_ID.
-# Export ARM_CLIENT_SECRET separately in the Terraform terminal/CI secret store:
-#   read -rsp "Azure deployment client secret: " ARM_CLIENT_SECRET
-#   export ARM_CLIENT_SECRET
-# Never put azure_client_secret in this file or pass it with -var.
 
+## =============================================================================
+## AZURE AUTHENTICATION
+## =============================================================================
+
+### DEFAULT: azure_cli uses the active `az login`.
+### Before Terraform, export the target subscription because AzureRM v4 requires it:
+###   export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
+azure_authentication_mode = "azure_cli"
+
+### OPTIONAL AZURE UUIDS: Leave these as literal null to use Azure CLI or ARM_*
+### environment variables. Never use empty strings or zero UUID placeholders.
+azure_subscription_id = null
+azure_tenant_id       = null
+azure_client_id       = null
+
+### OPTIONAL CREDENTIAL: Leave as literal null in this file.
+### FOR SERVICE-PRINCIPAL AUTOMATION:
+### 1. Set azure_authentication_mode = "service_principal".
+### 2. Set ARM_SUBSCRIPTION_ID, ARM_TENANT_ID, and ARM_CLIENT_ID.
+### 3. Export ARM_CLIENT_SECRET separately in the Terraform terminal or CI store:
+###      read -rsp "Azure deployment client secret: " ARM_CLIENT_SECRET
+###      export ARM_CLIENT_SECRET
+### Never put a real secret in this file or pass it with -var.
+azure_client_secret = null
+
+
+## =============================================================================
+## RESOURCE GROUP AND NETWORK
+## =============================================================================
+
+### DEFAULT: true creates <prefix>-csk-prereqs-rg.
+### TO REUSE A RESOURCE GROUP: set create_resource_group=false and set
+### resource_group_name to the existing resource group.
+create_resource_group = true
+resource_group_name   = ""
+
+### DEFAULT: true creates <prefix>-csk-vnet.
+### TO REUSE A VNET:
+### 1. Set create_vnet=false.
+### 2. Set existing_vnet_name.
+### 3. Set existing_vnet_resource_group_name only when the VNet is in a
+###    different resource group; otherwise leave it empty.
+create_vnet                       = true
+vnet_name                         = ""
+existing_vnet_name                = ""
+existing_vnet_resource_group_name = ""
+
+### UPDATE: Review the address space before apply when creating the VNet.
+vnet_address_space = ["10.42.0.0/16"]
+
+### UPDATE: Review subnet CIDRs before apply.
+### CHOOSE EXACTLY ONE mode for each entry:
+### - TO CREATE: set address_prefixes and omit existing_id.
+### - TO REUSE: set existing_id and omit address_prefixes.
+### Uncomment the public_subnets example only when public subnets are required.
 private_subnets = {
   workers-1 = {
     # name omitted -> cskdev-workers-1-snet
@@ -23,34 +76,152 @@ private_subnets = {
   }
 }
 
-# Optional Azure-managed private egress.
+# public_subnets = {
+#   public-1 = {
+#     address_prefixes = ["10.42.101.0/24"]
+#   }
+# }
+
+### DEFAULT: false creates no Azure-managed NAT Gateway.
+### Set true when managed private outbound internet access is required.
 enable_nat_gateway = false
 
-# Optional administration path.
+### DEFAULT: true manages NSG associations for created and reused subnets.
+### Set false only when subnet-to-NSG associations are managed elsewhere.
+manage_subnet_nsg_associations = true
+
+### DEFAULT: [] creates no custom private inbound NSG rules.
+### Uncomment and update only when an explicit inbound rule is required.
+# private_inbound_rules = [
+#   {
+#     name                    = "allow-https-from-corporate"
+#     priority                = 200
+#     destination_port_ranges = ["443"]
+#     source_address_prefixes = ["203.0.113.0/24"]
+#   }
+# ]
+
+
+## =============================================================================
+## OPTIONAL ADMINISTRATIVE ACCESS
+## =============================================================================
+
+### DEFAULT: no Azure Bastion or admin VM is created.
+### TO CREATE BASTION: set create_azure_bastion=true and review its subnet CIDR.
+### TO CREATE AN ADMIN VM: set create_admin_vm=true, select a configured subnet
+### key, and uncomment admin_ssh_public_key with a real public key.
 create_azure_bastion = false
 create_admin_vm      = false
 # admin_ssh_public_key = "ssh-ed25519 AAAA..."
 
-# Optional downstream storage and DNS.
-create_storage_account  = false
-create_public_dns_zone  = false
-create_private_dns_zones = false
+### SECURITY CHOICE: Keep admin_vm_public_ip=false to use Bastion/private access.
+### If set true, admin_source_cidrs becomes required and must contain restricted
+### trusted CIDRs.
+admin_vm_public_ip = false
+admin_source_cidrs = []
 
-# Downstream identity and local credential bundle are enabled by default.
-# Product-guide baseline: Owner at subscription scope. For least privilege,
-# replace with approved roles/scope; set [] for no role assignment.
-create_workload_identity        = true
-workload_identity_role_names    = ["Owner"]
-workload_identity_scope         = ""
-create_workload_identity_secret = true
-# Authenticated AzureAD principal is always included; add team/break-glass owners:
-# workload_identity_additional_owner_object_ids = ["<entra-object-id>"]
-# Mitigates intermittent Microsoft Graph propagation/authorization 403s.
+
+## =============================================================================
+## OPTIONAL STORAGE
+## =============================================================================
+
+### DEFAULT: false creates no storage account.
+### TO CREATE STORAGE: set create_storage_account=true. Empty names retain
+### prefix-derived defaults.
+create_storage_account = false
+
+### DEFAULTS WHEN STORAGE IS ENABLED: create a private blob container but no
+### Azure Files share. Change these only when the downstream design requires it.
+create_blob_container = true
+create_file_share     = false
+
+### OPTIONAL FIREWALL RESTRICTION: Add private_subnets keys allowed to access
+### storage. Leave [] for Azure network access under the module's default rules.
+storage_allowed_subnet_keys = []
+
+
+## =============================================================================
+## OPTIONAL DNS
+## =============================================================================
+
+### DEFAULT: no private or public DNS zones are created.
+### TO CREATE PRIVATE DNS: set create_private_dns_zones=true and populate
+### private_dns_zone_names.
+create_private_dns_zones = false
+private_dns_zone_names    = []
+
+### TO CREATE PUBLIC DNS: set create_public_dns_zone=true and set
+### public_dns_zone_name.
+create_public_dns_zone = false
+public_dns_zone_name   = ""
+
+### OPTIONAL PARENT DELEGATION: Enable only with a created public zone, then set
+### the existing parent zone name, its resource group, and the child label.
+create_parent_dns_delegation      = false
+parent_dns_zone_name              = ""
+parent_dns_resource_group_name    = ""
+delegation_record_name            = ""
+
+
+## =============================================================================
+## DOWNSTREAM WORKLOAD IDENTITY AND CREDENTIAL HANDOFF
+## =============================================================================
+
+### OPERATIONAL DEFAULT: create the downstream Entra application and service
+### principal.
+### TO OPT OUT:
+### 1. Set create_workload_identity=false.
+### 2. Set create_workload_identity_secret=false.
+### 3. Set write_local_azure_credentials=false.
+create_workload_identity = true
+
+### UPDATE WHEN AUTHORIZED: The product-guide baseline is Owner at subscription
+### scope. Use narrower approved roles/scope where required, or [] for no role
+### assignment.
+workload_identity_role_names = ["Owner"]
+workload_identity_scope      = ""
+
+### OPTIONAL: Uncomment to add team or break-glass Entra object IDs.
+### The authenticated deployer principal is always included.
+# workload_identity_additional_owner_object_ids = ["11111111-1111-1111-1111-111111111111"]
+
+### DEFAULT: 30s mitigates intermittent Microsoft Graph propagation/authorization
+### 403 responses. Set "0s" only when the delay is not needed.
 workload_identity_graph_propagation_delay = "30s"
 
-# Writes <prefix>-azure-credentials.json at mode 0600. Transfer through an
-# approved secret channel, then delete locally and rotate/revoke as required.
-write_local_azure_credentials = true
+### SECURITY CHOICE: By default Terraform creates a workload client secret and
+### writes <prefix>-azure-credentials.json at mode 0600.
+### FOR A NO-LOCAL-CREDENTIAL POSTURE: set both flags false.
+### If enabled, transfer the file through an approved secret channel, delete the
+### local copy, and rotate or revoke the credential as required.
+create_workload_identity_secret = true
+write_local_azure_credentials   = true
 
-# No hosted CCF API contract is assumed. See docs before enabling.
+
+## =============================================================================
+## OPTIONAL HOSTED CCF REGISTRATION HANDOFF
+## =============================================================================
+
+### DEFAULT: disabled. Keep disabled until Cloudera provides a verified API
+### contract. The manual and contract modes do not make a network call.
 enable_hosted_ccf_registration = false
+hosted_ccf_mode                = "manual"
+
+### REQUIRED ONLY WHEN enable_hosted_ccf_registration=true.
+### Uncomment and replace every example. Keep robot secrets outside tfvars when
+### possible, for example in TF_VAR_ccf_robot_secret_key.
+# ccf_base_url                 = "https://ccf.example.com"
+# ccf_domain                   = "example"
+# ccf_robot_access_key         = "replace-me"
+# ccf_cloud_credential_name    = "cskdev-azure"
+
+
+## =============================================================================
+## GENERATED ARTIFACTS
+## =============================================================================
+
+### DEFAULT: write non-secret prerequisite and cost files in the current
+### directory. Set either flag false when another process owns that artifact.
+write_csk_prereqs_json = true
+write_cost_report      = true
+artifact_directory     = "."
