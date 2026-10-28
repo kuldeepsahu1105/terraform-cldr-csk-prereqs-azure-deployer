@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check init validate test check docs
+.PHONY: fmt fmt-check init validate dashboard-test test check docs
 
 fmt:
 	terraform fmt -recursive
@@ -12,7 +12,10 @@ init:
 validate:
 	terraform validate
 
-test:
+dashboard-test:
+	python3 dashboards/grafana/validate.py
+
+test: dashboard-test
 	terraform test
 
 check: fmt-check validate test

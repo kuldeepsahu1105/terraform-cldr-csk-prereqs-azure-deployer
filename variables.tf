@@ -44,12 +44,9 @@ variable "azure_subscription_id" {
   nullable    = true
 
   validation {
-    condition = (
-      var.azure_subscription_id == null ||
-      (
-        can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.azure_subscription_id)) &&
-        var.azure_subscription_id != "00000000-0000-0000-0000-000000000000"
-      )
+    condition = var.azure_subscription_id == null ? true : (
+      can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.azure_subscription_id)) &&
+      var.azure_subscription_id != "00000000-0000-0000-0000-000000000000"
     )
     error_message = "azure_subscription_id must be null or a non-zero UUID. Remove sample 00000000 placeholders so ARM_SUBSCRIPTION_ID/provider discovery can be used."
   }
@@ -62,12 +59,9 @@ variable "azure_tenant_id" {
   nullable    = true
 
   validation {
-    condition = (
-      var.azure_tenant_id == null ||
-      (
-        can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.azure_tenant_id)) &&
-        var.azure_tenant_id != "00000000-0000-0000-0000-000000000000"
-      )
+    condition = var.azure_tenant_id == null ? true : (
+      can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.azure_tenant_id)) &&
+      var.azure_tenant_id != "00000000-0000-0000-0000-000000000000"
     )
     error_message = "azure_tenant_id must be null or a non-zero UUID. Remove sample 00000000 placeholders so Azure CLI/provider discovery can be used."
   }
@@ -80,12 +74,9 @@ variable "azure_client_id" {
   nullable    = true
 
   validation {
-    condition = (
-      var.azure_client_id == null ||
-      (
-        can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.azure_client_id)) &&
-        var.azure_client_id != "00000000-0000-0000-0000-000000000000"
-      )
+    condition = var.azure_client_id == null ? true : (
+      can(regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$", var.azure_client_id)) &&
+      var.azure_client_id != "00000000-0000-0000-0000-000000000000"
     )
     error_message = "azure_client_id must be null or a non-zero UUID. It is not needed in azure_cli mode."
   }

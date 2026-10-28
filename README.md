@@ -247,6 +247,10 @@ Generated files:
 
 See [the full reference](docs/README-full-reference.md) for feature dependencies, module layout, security decisions, and operating guidance.
 
+## Grafana dashboards
+
+The portable [Cloudera platform overview dashboard](dashboards/grafana/README.md) covers Kubernetes health, alerts, and CPU and memory usage.
+
 ## Development
 
 ```bash
