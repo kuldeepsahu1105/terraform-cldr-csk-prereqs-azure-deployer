@@ -247,6 +247,10 @@ Generated files:
 - `<prefix>-cost-assumptions.txt`: enabled cost drivers and assumptions, not a price quote
 - `<prefix>-azure-credentials.json`: default sensitive credential handoff, mode `0600`; disable all three workload credential switches to opt out
 
+For an offline, evidence-based Azure Retail Prices and Cost Management report,
+see [cost reporting](docs/cost-report.md). It is separate from the assumptions
+artifact and does not create resources.
+
 See [the full reference](docs/README-full-reference.md) for feature dependencies, module layout, security decisions, and operating guidance.
 
 Set `bootstrap_admin_vm = true` together with `create_admin_vm = true` to install Azure CLI, Docker, Podman, the pinned CSK toolchain, and Caddy on Ubuntu. Terraform waits for cloud-init and checks the installed tools through the Azure VM Custom Script extension; no SSH connection or deployment credential is required. Bootstrap logs remain at `/var/log/csk-admin-vm-bootstrap.log`, and interactive shells activate `/opt/csk-venv`. The VM's system-assigned identity is available for a later `az login --identity` after you grant it the required Azure roles.
