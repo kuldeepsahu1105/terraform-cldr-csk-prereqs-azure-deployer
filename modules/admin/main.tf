@@ -8,9 +8,12 @@ locals {
     kind_version         = "0.26.0"
     yq_version           = "4.44.3"
   }
+  admin_vm_bootstrap_template_vars = merge(local.admin_vm_tool_versions, {
+    admin_username_base64 = base64encode(var.admin_username)
+  })
   admin_vm_bootstrap_script = templatefile(
     "${path.module}/../../files/admin-vm-bootstrap.sh.tftpl",
-    local.admin_vm_tool_versions
+    local.admin_vm_bootstrap_template_vars
   )
 }
 

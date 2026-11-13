@@ -49,9 +49,14 @@ log "=== Install Podman ==="
 apt-get install -y podman
 podman --version
 
-ADMIN_USER="$(getent passwd 1000 | cut -d: -f1)"
-if [ -z "$ADMIN_USER" ]; then
-  log "Could not find the Azure admin login with UID 1000."
+ADMIN_USER="$(printf '%s' '${admin_username_base64}' | base64 --decode)"
+if ! getent passwd "$ADMIN_USER" >/dev/null; then
+  log "Could not find the configured Azure admin login '$ADMIN_USER'."
+  exit 1
+fi
+ADMIN_HOME="$(getent passwd "$ADMIN_USER" | cut -d: -f6)"
+if [ -z "$ADMIN_HOME" ] || [ ! -d "$ADMIN_HOME" ]; then
+  log "Could not find the configured Azure admin home directory."
   exit 1
 fi
 usermod -a -G docker "$ADMIN_USER"
@@ -209,7 +214,7 @@ if [ -r /etc/profile.d/csk-venv.sh ]; then
 fi
 EOF
 fi
-for rc in /etc/skel/.bashrc /root/.bashrc "/home/$${ADMIN_USER}/.bashrc"; do
+for rc in /etc/skel/.bashrc /root/.bashrc "$${ADMIN_HOME}/.bashrc"; do
   [ -f "$rc" ] || continue
   if ! grep -qF '# csk-venv prompt' "$rc"; then
     cat >> "$rc" <<'EOF'

@@ -1,5 +1,6 @@
 """Offline checks for the Azure admin VM bootstrap and interactive venv."""
 
+import base64
 import os
 from pathlib import Path
 import re
@@ -22,10 +23,12 @@ TOOL_VERSIONS = {
 }
 
 
-def rendered_script():
+def rendered_script(admin_username="cskadmin"):
     script = TEMPLATE
     for name, value in TOOL_VERSIONS.items():
         script = script.replace("${" + name + "}", value)
+    username = base64.b64encode(admin_username.encode()).decode()
+    script = script.replace("${admin_username_base64}", username)
     return script.replace("$${", "${")
 
 
@@ -82,6 +85,73 @@ def test_interactive_shell_activates_shared_venv_without_overriding_existing():
             assert f"VENV={expected}\n" in result.stdout
 
 
+def test_configured_admin_user_is_used_when_uid_1000_is_reserved():
+    username = "azureoperator"
+    script = rendered_script(username)
+    setup_start = script.index('ADMIN_USER="$(printf')
+    setup_end = script.index('\nlog "=== Install Azure CLI ==="', setup_start)
+    user_setup = script[setup_start:setup_end]
+
+    prompt_start = script.index("for rc in /etc/skel/.bashrc")
+    prompt_end = script.index("\ndone", prompt_start) + len("\ndone")
+    prompt_setup = script[prompt_start:prompt_end].replace(
+        'for rc in /etc/skel/.bashrc /root/.bashrc "${ADMIN_HOME}/.bashrc"; do',
+        'for rc in "$ADMIN_HOME/.bashrc"; do',
+    )
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        home = root / username
+        home.mkdir()
+        (home / ".bashrc").write_text("")
+        calls = root / "getent-calls"
+        usermod_calls = root / "usermod-calls"
+        getent = root / "getent"
+        getent.write_text(
+            """#!/bin/sh
+printf '%s\\n' "$*" >> "$GETENT_CALLS"
+if [ "$1" = passwd ] && [ "$2" = "$EXPECTED_ADMIN_USER" ]; then
+  printf '%s:x:1001:1001::%s:/bin/bash\\n' "$2" "$EXPECTED_ADMIN_HOME"
+elif [ "$1" = group ] && [ "$2" = podman ]; then
+  printf 'podman:x:1002:\\n'
+else
+  exit 2
+fi
+"""
+        )
+        getent.chmod(0o755)
+        usermod = root / "usermod"
+        usermod.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$USERMOD_CALLS"\n')
+        usermod.chmod(0o755)
+
+        subprocess.run(
+            ["bash", "-e"],
+            input=f'log() {{ :; }}\n{user_setup}\n{prompt_setup}\n',
+            text=True,
+            check=True,
+            env={
+                **os.environ,
+                "PATH": f"{root}:{os.environ['PATH']}",
+                "EXPECTED_ADMIN_USER": username,
+                "EXPECTED_ADMIN_HOME": str(home),
+                "GETENT_CALLS": str(calls),
+                "USERMOD_CALLS": str(usermod_calls),
+            },
+        )
+
+        assert calls.read_text().splitlines() == [
+            f"passwd {username}",
+            f"passwd {username}",
+            "group podman",
+        ]
+        assert usermod_calls.read_text().splitlines() == [
+            f"-a -G docker {username}",
+            f"-a -G podman {username}",
+        ]
+        assert 'usermod -a -G "$WORKSPACE_GROUP" "$ADMIN_USER"' in script
+        assert "# csk-venv prompt" in (home / ".bashrc").read_text()
+
+
 def test_prompt_prefix_is_added_once():
     prompt = extract_heredoc(r"# csk-venv prompt\n(.*?)\nEOF")
     for environment, ps1, expected in (
@@ -108,4 +178,5 @@ def test_prompt_prefix_is_added_once():
 if __name__ == "__main__":
     test_bootstrap_script_syntax_and_prerequisite_checks()
     test_interactive_shell_activates_shared_venv_without_overriding_existing()
+    test_configured_admin_user_is_used_when_uid_1000_is_reserved()
     test_prompt_prefix_is_added_once()
