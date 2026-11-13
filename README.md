@@ -255,6 +255,15 @@ Set `bootstrap_admin_vm = true` together with `create_admin_vm = true` to instal
 
 The portable [Cloudera platform overview dashboard](dashboards/grafana/README.md) covers Kubernetes health, alerts, and CPU and memory usage.
 
+## Azure DNS and Caddy toolkit
+
+The optional [Azure CCF/AWC DNS and Caddy scripts](scripts/ccf-dns/README.md)
+provide dry-run-first public/private A-record synchronization, AWS-parity CCF
+and AWC hostname inventories, and validated Caddy snippet generation. Operators
+explicitly provide endpoint addresses and zone/resource-group names; the
+scripts perform no endpoint or zone discovery and do not manage Terraform-owned
+records.
+
 ## Development
 
 ```bash

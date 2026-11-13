@@ -27,5 +27,7 @@ jobs:
         run: terraform test -no-color
       - name: Admin VM bootstrap tests
         run: python3 tests/test_admin_vm_bootstrap.py
+      - name: Azure DNS and Caddy script tests
+        run: bash tests/ccf-dns-azure.sh
       - name: Repository safety checks
         run: ./scripts/check-repository.sh

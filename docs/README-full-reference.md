@@ -120,7 +120,7 @@ disabled. All names below are root Terraform parameters unless shown as map fiel
 | Managed private egress | `enable_nat_gateway = true`; review `nat_gateway_idle_timeout_minutes` (4-120, default 10), regional zone support, and costs. It associates every configured private subnet, including reused IDs, without needing a public subnet. |
 | Private/Bastion administration | `create_azure_bastion = true` creates a new `AzureBastionSubnet` even in an existing VNet; verify no conflicting subnet and review `azure_bastion_subnet_cidr` (IPv4 `/26` or larger). For a VM also set `create_admin_vm = true`, valid `admin_vm_subnet_key`, and a complete `admin_ssh_public_key`; review `admin_vm_size` and `admin_username`. Keep `admin_vm_public_ip = false` for private access. Bastion alone does not create a VM. Set `bootstrap_admin_vm = true` to opt in to prerequisite installation and readiness checks. |
 | Direct public admin VM | In addition to VM inputs, set `admin_vm_public_ip = true`, nonempty restricted `admin_source_cidrs`, and a matching `public_subnets` entry selected by `admin_vm_subnet_key`. The sample has no public subnet. The generated SSH allow rule is on the public NSG only; a private subnet selection does not automatically receive that rule. Approve connectivity/NSGs explicitly, never use unrestricted SSH sources. |
-| Downstream storage | `create_storage_account = true`; optional `storage_account_name` must be globally unique, 3-24 lowercase alphanumeric characters. Review `create_blob_container` (default true), `blob_container_name`, `create_file_share` (default false), `file_share_name`, and `file_share_quota_gb` (1-102400). Set `storage_allowed_subnet_keys` to valid private subnet keys for a deny-by-default firewall and confirm `Microsoft.Storage` service endpoints on those subnets; empty means network access is allowed, not private-only. Private subnet map fields `service_endpoints` and `delegations` configure created subnets only; reused subnets must already meet requirements. This account is not the Terraform backend. |
+| Downstream storage | `create_storage_account = true`; optional `storage_account_name` must be globally unique, 3-24 lowercase alphanumeric characters. Review `create_blob_container` (default true), `blob_container_name`, `create_file_share` (default false), `file_share_name`, and `file_share_quota_gb` (1-102400). Azure Files is a child resource of the storage account and therefore uses its resource group; the generated prerequisites JSON and `storage_file_share_resource_group_name` output expose that group when the share is enabled. Set `storage_allowed_subnet_keys` to valid private subnet keys for a deny-by-default firewall and confirm `Microsoft.Storage` service endpoints on those subnets; empty means network access is allowed, not private-only. Private subnet map fields `service_endpoints` and `delegations` configure created subnets only; reused subnets must already meet requirements. This account is not the Terraform backend. |
 | Private DNS | `create_private_dns_zones = true` requires nonempty `private_dns_zone_names`; confirm ownership and names before creating VNet links. |
 | Public DNS and optional delegation | `create_public_dns_zone = true` requires `public_dns_zone_name`. If `create_parent_dns_delegation = true`, also supply existing `parent_dns_zone_name`, `parent_dns_resource_group_name`, and relative child `delegation_record_name`; confirm parent-zone write permission. No delegation occurs by default. |
 
@@ -267,6 +267,8 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Storage firewall | Open Azure network by default | Set `storage_allowed_subnet_keys` to switch default action to Deny and allow selected service-endpoint subnets |
 | Public DNS | Off | Optional NS delegation into an existing Azure DNS parent zone |
 | Private DNS | Off | Creates and links every named private zone to the selected VNet |
+| DNS record synchronization | Manual | `scripts/ccf-dns/` uses operator-supplied public/private IPs and exact zone/resource-group names; dry-run first and do not overlap Terraform record ownership |
+| Caddy reverse proxy | Manual | Generates CCF/AWC snippets with upstream TLS verification by default; live output validates before reload |
 | Workload identity | Create | Creates an Entra app/service principal and client secret; defaults to Owner plus Storage Blob Data Contributor at subscription scope |
 | Local Azure credential bundle | Write | Writes the generated workload secret to a mode-0600 gitignored file; set all three credential switches false to opt out |
 | Hosted CCF interface | Off | Validation/manual handoff only; no unverified HTTP request |
@@ -291,6 +293,11 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
 
 DNS zone and delegation names remain explicit because they represent externally governed namespaces. Existing resource IDs retain their existing names. Common tags include `Prefix=<prefix>` and `Deployment=<prefix>-csk-prereqs` in addition to owner, environment, workload, and Terraform management tags.
+
+The optional [Azure DNS and Caddy toolkit](../scripts/ccf-dns/README.md) syncs
+public and private A records only after explicit operator input. It does not
+discover or create endpoints, zones, or delegation. Review the toolkit's
+ownership, permission, and Caddy validation guidance before any write.
 
 ## Networking
 

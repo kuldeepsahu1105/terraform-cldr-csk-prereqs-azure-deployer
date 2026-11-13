@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check init validate dashboard-test bootstrap-test test check docs
+.PHONY: fmt fmt-check init validate dashboard-test bootstrap-test dns-test test check docs
 
 fmt:
 	terraform fmt -recursive
@@ -18,7 +18,10 @@ dashboard-test:
 bootstrap-test:
 	python3 tests/test_admin_vm_bootstrap.py
 
-test: dashboard-test bootstrap-test
+dns-test:
+	bash tests/ccf-dns-azure.sh
+
+test: dashboard-test bootstrap-test dns-test
 	terraform test
 
 check: fmt-check validate test
