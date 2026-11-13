@@ -55,6 +55,9 @@ Apply after reviewing the preview by omitting `--dry-run`. To preview or apply
 DNS only, use `dns`; to generate only Caddy configuration, use `caddy`.
 Repeat `--record LABEL` to select labels instead of the default inventory, or
 use repeated full `--fqdn FQDN` values for nested names.
+`--prefix` remains required whenever `--record` is supplied, even if full
+`--fqdn` values are also supplied; it may be omitted only for `--fqdn`-only
+runs.
 
 By default, Caddy writes to `/etc/caddy/Caddyfile.d/ccf.caddyfile`. When writing
 to the live directory, it atomically replaces the snippet, validates the main

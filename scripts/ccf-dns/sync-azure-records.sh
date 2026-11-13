@@ -20,6 +20,7 @@ CADDY_SERVICE="${CCF_CADDY_SERVICE:-caddy}"
 SUBSCRIPTION=""
 RECORD_LABELS=()
 RECORD_FQDNS=()
+RECORD_NAMES=()
 DEFAULT_RECORD_LABELS=(app api hub grafana prometheus eks-proxy tekton agent storybook)
 CADDY_TEMPORARY=""
 CADDY_BACKUP=""
@@ -44,7 +45,8 @@ Usage:
 Required:
   --resource-group NAME   Resource group containing the DNS zone
   --zone-name DOMAIN      Exact Azure DNS zone name
-  --prefix LABEL          CCF label unless one or more --fqdn values are used
+  --prefix LABEL          Required with --record/default labels; optional for
+                          --fqdn-only runs
 
 Required by mode:
   dns:    --endpoint-ip IPv4
@@ -127,13 +129,25 @@ azure_cli() {
   fi
 }
 
-record_fqdns() {
+append_record_name() {
+  local fqdn="$1" existing
+  validate_domain "$fqdn"
+  [[ "$fqdn" == "$ZONE_NAME" || "$fqdn" == *."$ZONE_NAME" ]] \
+    || die "Record ${fqdn} is outside zone ${ZONE_NAME}."
+  for existing in "${RECORD_NAMES[@]}"; do
+    [[ "$existing" == "$fqdn" ]] && return
+  done
+  RECORD_NAMES+=("$fqdn")
+}
+
+build_record_names() {
+  RECORD_NAMES=()
   local label
   for label in "${RECORD_LABELS[@]}"; do
-    printf '%s.%s.%s\n' "$label" "$PREFIX" "$ZONE_NAME"
+    append_record_name "${label}.${PREFIX}.${ZONE_NAME}"
   done
   for label in "${RECORD_FQDNS[@]}"; do
-    printf '%s\n' "$label"
+    append_record_name "$label"
   done
 }
 
@@ -182,7 +196,17 @@ sync_dns() {
   records="$(az_record_set list --resource-group "$RESOURCE_GROUP" --zone-name "$ZONE_NAME" --output json)"
 
   local fqdn relative action existing_ips ip
-  while IFS= read -r fqdn; do
+  if ! "$DRY_RUN" && ! "$REPLACE_EXISTING"; then
+    for fqdn in "${RECORD_NAMES[@]}"; do
+      relative="${fqdn%.$ZONE_NAME}"
+      [[ "$relative" == "$fqdn" ]] && relative="@"
+      action="$(record_action "$relative" "$records")"
+      [[ "$action" != "REPLACE" ]] \
+        || die "${fqdn} conflicts with its existing A record set; no changes were applied. Review --dry-run and pass --replace-existing to replace it."
+    done
+  fi
+
+  for fqdn in "${RECORD_NAMES[@]}"; do
     relative="${fqdn%.$ZONE_NAME}"
     [[ "$relative" == "$fqdn" ]] && relative="@"
     existing_ips="$(jq -r --arg name "$relative" \
@@ -227,7 +251,7 @@ sync_dns() {
           --name "$relative" --ipv4-address "$ip" --output none
       done <<< "$existing_ips"
     fi
-  done < <(record_fqdns | awk '!seen[$0]++')
+  done
 
   if "$DRY_RUN"; then
     printf '\nDNS summary (dry-run; no changes applied)\n'
@@ -236,8 +260,7 @@ sync_dns() {
   fi
   printf 'Zone: %s %s (resource group %s)\nTarget: A -> %s TTL %s\n' \
     "$SCOPE" "$ZONE_NAME" "$RESOURCE_GROUP" "$ENDPOINT_IP" "$TTL"
-  while IFS= read -r fqdn; do printf '  %s  A %s\n' "$fqdn" "$ENDPOINT_IP"; done \
-    < <(record_fqdns | awk '!seen[$0]++')
+  for fqdn in "${RECORD_NAMES[@]}"; do printf '  %s  A %s\n' "$fqdn" "$ENDPOINT_IP"; done
 }
 
 write_caddy_block() {
@@ -291,8 +314,7 @@ generate_caddy() {
       rm -f "$CADDY_BACKUP"
       CADDY_BACKUP=""
     fi
-    while IFS= read -r fqdn; do write_caddy_block "$fqdn" >> "$CADDY_TEMPORARY"; done \
-      < <(record_fqdns | awk '!seen[$0]++')
+    for fqdn in "${RECORD_NAMES[@]}"; do write_caddy_block "$fqdn" >> "$CADDY_TEMPORARY"; done
     chmod 0644 "$CADDY_TEMPORARY"
     mv "$CADDY_TEMPORARY" "$file"
     CADDY_TEMPORARY=""
@@ -320,8 +342,7 @@ generate_caddy() {
   if "$DRY_RUN"; then printf '\nCaddy summary (dry-run; no changes applied)\n'; else printf '\nCaddy provisioning summary\n'; fi
   printf 'File: %s\nTarget: reverse_proxy -> https://%s:443\n' "$file" "$TARGET"
   local fqdn
-  while IFS= read -r fqdn; do printf '  %s  https://%s:443\n' "$fqdn" "$TARGET"; done \
-    < <(record_fqdns | awk '!seen[$0]++')
+  for fqdn in "${RECORD_NAMES[@]}"; do printf '  %s  https://%s:443\n' "$fqdn" "$TARGET"; done
 }
 
 main() {
@@ -362,8 +383,8 @@ main() {
   ZONE_NAME="$(normalize_domain "$ZONE_NAME")"
   validate_domain "$ZONE_NAME"
   PREFIX="$(lowercase "$PREFIX")"
-  if [[ "${#RECORD_FQDNS[@]}" -eq 0 ]]; then
-    [[ -n "$PREFIX" ]] || die "--prefix is required unless --fqdn is supplied."
+  if [[ "${#RECORD_LABELS[@]}" -gt 0 || "${#RECORD_FQDNS[@]}" -eq 0 ]]; then
+    [[ -n "$PREFIX" ]] || die "--prefix is required when using --record or the default record list."
     validate_label "$PREFIX"
   fi
   if [[ "${#RECORD_LABELS[@]}" -eq 0 && "${#RECORD_FQDNS[@]}" -eq 0 ]]; then
@@ -373,12 +394,8 @@ main() {
   for label in "${RECORD_LABELS[@]}"; do validate_label "$label"; done
   for index in "${!RECORD_FQDNS[@]}"; do
     RECORD_FQDNS[$index]="$(normalize_domain "${RECORD_FQDNS[$index]}")"
-    validate_domain "${RECORD_FQDNS[$index]}"
-    [[ "${RECORD_FQDNS[$index]}" == "$ZONE_NAME" || "${RECORD_FQDNS[$index]}" == *."$ZONE_NAME" ]] \
-      || die "Record ${RECORD_FQDNS[$index]} is outside zone ${ZONE_NAME}."
   done
-  local fqdn
-  while IFS= read -r fqdn; do validate_domain "$fqdn"; done < <(record_fqdns)
+  build_record_names
   [[ "$TTL" =~ ^[1-9][0-9]*$ ]] || die "--ttl must be a positive integer."
   [[ "$CADDY_FILE" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$CADDY_FILE" != *..* ]] \
     || die "--caddy-file must be a simple file name."

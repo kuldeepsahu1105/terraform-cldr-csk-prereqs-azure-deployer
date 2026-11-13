@@ -75,6 +75,44 @@ assert_contains "$TMP_DIR/conflict.txt" "--replace-existing"
 assert_not_contains "$AZ_LOG" " add-record "
 
 : > "$AZ_LOG"
+export AZ_RECORDS='[{"name":"api.ccf","ttl":300,"aRecords":[{"ipv4Address":"198.51.100.4"}]}]'
+if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns \
+  --resource-group dns-rg --zone-name example.com --prefix ccf \
+  --endpoint-ip 192.0.2.10 --record app --record api \
+  > "$TMP_DIR/later-conflict.txt" 2>&1; then
+  printf 'All selected records must be preflighted before writes.\n' >&2
+  exit 1
+fi
+assert_contains "$TMP_DIR/later-conflict.txt" "no changes were applied"
+assert_not_contains "$AZ_LOG" " create "
+assert_not_contains "$AZ_LOG" " add-record "
+
+: > "$AZ_LOG"
+if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns \
+  --resource-group dns-rg --zone-name example.com --endpoint-ip 192.0.2.10 \
+  --record app --fqdn nested.ccf.example.com --dry-run \
+  > "$TMP_DIR/missing-prefix.txt" 2>&1; then
+  printf 'Combining --record and --fqdn must still require --prefix.\n' >&2
+  exit 1
+fi
+assert_contains "$TMP_DIR/missing-prefix.txt" "--prefix is required"
+assert_not_contains "$AZ_LOG" " list "
+
+: > "$AZ_LOG"
+LONG_LABEL="$(printf '%063d' 0 | tr '0' 'a')"
+LONG_ZONE="${LONG_LABEL}.${LONG_LABEL}.${LONG_LABEL}.com"
+if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns \
+  --resource-group dns-rg --zone-name "$LONG_ZONE" --prefix "$LONG_LABEL" \
+  --endpoint-ip 192.0.2.10 --record "$LONG_LABEL" --dry-run \
+  > "$TMP_DIR/invalid-generated-name.txt" 2>&1; then
+  printf 'Invalid generated FQDNs must be rejected before DNS reads or writes.\n' >&2
+  exit 1
+fi
+assert_contains "$TMP_DIR/invalid-generated-name.txt" "Invalid DNS name"
+assert_not_contains "$AZ_LOG" " list "
+
+: > "$AZ_LOG"
+export AZ_RECORDS='[{"name":"app.ccf","ttl":300,"aRecords":[{"ipv4Address":"198.51.100.4"}]}]'
 "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns "${PUBLIC_ARGS[@]}" \
   --replace-existing --record app > "$TMP_DIR/replace.txt"
 assert_contains "$AZ_LOG" "network dns record-set a add-record"
