@@ -224,6 +224,80 @@ run "explicit_name_overrides_are_preserved" {
   }
 }
 
+run "file_share_resource_group_is_null_when_disabled" {
+  command = plan
+
+  variables {
+    prefix            = "test"
+    create_file_share = true
+  }
+
+  assert {
+    condition = (
+      output.storage_file_share_resource_group_name == null &&
+      local.prerequisites.storage.file_share_resource_group_name == null
+    )
+    error_message = "The file share resource group must be null when no storage account and share are created."
+  }
+}
+
+run "file_share_resource_group_is_null_when_only_storage_is_enabled" {
+  command = plan
+
+  variables {
+    prefix                 = "test"
+    create_storage_account = true
+  }
+
+  assert {
+    condition = (
+      output.storage_file_share_resource_group_name == null &&
+      local.prerequisites.storage.file_share_resource_group_name == null
+    )
+    error_message = "The file share resource group must be null when the share is disabled."
+  }
+}
+
+run "file_share_resource_group_uses_created_group" {
+  command = plan
+
+  variables {
+    prefix                 = "test"
+    create_storage_account = true
+    create_file_share      = true
+    file_share_name        = "custom-share"
+  }
+
+  assert {
+    condition = (
+      output.storage_file_share_name == "custom-share" &&
+      output.storage_file_share_resource_group_name == "test-csk-prereqs-rg" &&
+      local.prerequisites.storage.file_share_resource_group_name == "test-csk-prereqs-rg"
+    )
+    error_message = "The file share handoff must include its created storage account's resource group."
+  }
+}
+
+run "file_share_resource_group_uses_existing_group" {
+  command = plan
+
+  variables {
+    prefix                 = "test"
+    create_resource_group  = false
+    resource_group_name    = "shared-rg"
+    create_storage_account = true
+    create_file_share      = true
+  }
+
+  assert {
+    condition = (
+      output.storage_file_share_resource_group_name == "shared-rg" &&
+      local.prerequisites.storage.file_share_resource_group_name == "shared-rg"
+    )
+    error_message = "The file share handoff must preserve the reused resource group name."
+  }
+}
+
 run "invalid_prefix_is_rejected" {
   command = plan
 

@@ -29,10 +29,11 @@ locals {
       nat_gateway_enabled = var.enable_nat_gateway
     }
     storage = {
-      account_id      = module.storage.storage_account_id
-      blob_endpoint   = module.storage.primary_blob_endpoint
-      container_name  = module.storage.container_name
-      file_share_name = module.storage.file_share_name
+      account_id                     = module.storage.storage_account_id
+      blob_endpoint                  = module.storage.primary_blob_endpoint
+      container_name                 = module.storage.container_name
+      file_share_name                = module.storage.file_share_name
+      file_share_resource_group_name = module.storage.file_share_resource_group_name
     }
     dns = {
       public_zone_id      = module.dns.public_zone_id

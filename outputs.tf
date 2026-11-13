@@ -68,6 +68,11 @@ output "storage_file_share_name" {
   value       = module.storage.file_share_name
 }
 
+output "storage_file_share_resource_group_name" {
+  description = "Resource group containing the managed Azure Files share, or null."
+  value       = module.storage.file_share_resource_group_name
+}
+
 output "private_dns_zone_ids" {
   description = "Private DNS zone IDs keyed by zone name."
   value       = module.dns.private_zone_ids

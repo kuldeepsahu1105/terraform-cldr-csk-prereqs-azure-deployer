@@ -141,6 +141,8 @@ One validated lowercase `prefix` drives all default names and the `Prefix`/`Depl
 
 Private DNS link names use `<prefix>-<zone-hash>-link`; public/private DNS zone names are explicit because they are externally delegated names. The `resource_names` output reports the effective names for created resources and artifacts.
 
+When an Azure Files share is created, `storage_file_share_resource_group_name` and the prerequisites JSON's `storage.file_share_resource_group_name` identify its storage account's resource group. Both are null when no share is created.
+
 ## Azure credentials and RBAC
 
 ### Azure CLI workflow (default)
