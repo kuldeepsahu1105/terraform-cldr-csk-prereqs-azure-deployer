@@ -25,5 +25,7 @@ jobs:
         run: terraform validate -no-color
       - name: Terraform tests
         run: terraform test -no-color
+      - name: Admin VM bootstrap tests
+        run: python3 tests/test_admin_vm_bootstrap.py
       - name: Repository safety checks
         run: ./scripts/check-repository.sh

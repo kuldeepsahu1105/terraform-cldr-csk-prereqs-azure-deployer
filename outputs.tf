@@ -151,6 +151,11 @@ output "admin_vm_public_ip" {
   value       = module.admin.admin_vm_public_ip
 }
 
+output "admin_vm_bootstrap_enabled" {
+  description = "Whether the opt-in admin VM bootstrap and readiness check are configured."
+  value       = module.admin.admin_vm_bootstrap_enabled
+}
+
 output "azure_bastion_fqdn" {
   description = "Azure Bastion DNS name, or null."
   value       = module.admin.azure_bastion_fqdn

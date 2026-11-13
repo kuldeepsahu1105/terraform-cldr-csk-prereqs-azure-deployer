@@ -2,7 +2,7 @@
 
 Production-oriented Terraform for the Microsoft Azure infrastructure needed before deploying Cloudera CSK, self-managed CCF, and AWC. It is the Azure peer to the AWS prerequisites deployer, using Azure-native networking, identity, DNS, storage, and administration resources.
 
-The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, subscription-scoped `Owner` and `Storage Blob Data Contributor` assignments, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM, storage, DNS, and hosted CCF registration remain opt-in.
+The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, subscription-scoped `Owner` and `Storage Blob Data Contributor` assignments, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM and its CSK tool bootstrap, storage, DNS, and hosted CCF registration remain opt-in.
 
 ## Quick start
 
@@ -248,6 +248,8 @@ Generated files:
 - `<prefix>-azure-credentials.json`: default sensitive credential handoff, mode `0600`; disable all three workload credential switches to opt out
 
 See [the full reference](docs/README-full-reference.md) for feature dependencies, module layout, security decisions, and operating guidance.
+
+Set `bootstrap_admin_vm = true` together with `create_admin_vm = true` to install Azure CLI, Docker, Podman, the pinned CSK toolchain, and Caddy on Ubuntu. Terraform waits for cloud-init and checks the installed tools through the Azure VM Custom Script extension; no SSH connection or deployment credential is required. Bootstrap logs remain at `/var/log/csk-admin-vm-bootstrap.log`, and interactive shells activate `/opt/csk-venv`. The VM's system-assigned identity is available for a later `az login --identity` after you grant it the required Azure roles.
 
 ## Grafana dashboards
 

@@ -6,6 +6,10 @@ output "admin_vm_public_ip" {
   value = var.create_admin_vm && var.create_admin_public_ip ? azurerm_public_ip.admin[0].ip_address : null
 }
 
+output "admin_vm_bootstrap_enabled" {
+  value = var.create_admin_vm && var.bootstrap_admin_vm
+}
+
 output "azure_bastion_fqdn" {
   value = var.create_azure_bastion ? azurerm_bastion_host.this[0].dns_name : null
 }

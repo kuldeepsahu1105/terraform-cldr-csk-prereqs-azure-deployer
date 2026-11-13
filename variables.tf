@@ -286,6 +286,17 @@ variable "create_admin_vm" {
   default     = false
 }
 
+variable "bootstrap_admin_vm" {
+  type        = bool
+  description = "Install CSK administration prerequisites on the admin VM and wait for bootstrap readiness."
+  default     = false
+
+  validation {
+    condition     = !var.bootstrap_admin_vm || var.create_admin_vm
+    error_message = "bootstrap_admin_vm requires create_admin_vm = true."
+  }
+}
+
 variable "admin_vm_subnet_key" {
   type        = string
   description = "Key from private_subnets or public_subnets used for the admin VM."

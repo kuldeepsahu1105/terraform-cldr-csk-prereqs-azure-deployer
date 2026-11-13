@@ -23,6 +23,10 @@ variable "create_admin_vm" {
   type = bool
 }
 
+variable "bootstrap_admin_vm" {
+  type = bool
+}
+
 variable "admin_vm_subnet_id" {
   type = string
 }

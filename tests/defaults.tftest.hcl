@@ -325,6 +325,46 @@ run "graph_propagation_delay_can_be_overridden" {
   }
 }
 
+run "admin_vm_bootstrap_is_opt_in" {
+  command = plan
+
+  variables {
+    prefix = "test"
+  }
+
+  assert {
+    condition     = !output.admin_vm_bootstrap_enabled
+    error_message = "Admin VM bootstrap must remain disabled by default."
+  }
+}
+
+run "admin_vm_bootstrap_can_be_enabled" {
+  command = plan
+
+  variables {
+    prefix               = "test"
+    create_admin_vm      = true
+    bootstrap_admin_vm   = true
+    admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXvYtHqlCP+JZDOm4XYxCso0lz8V1cShlNnmzLVF6qA test"
+  }
+
+  assert {
+    condition     = output.admin_vm_bootstrap_enabled
+    error_message = "The opt-in admin VM bootstrap must be reflected in outputs."
+  }
+}
+
+run "admin_vm_bootstrap_requires_admin_vm" {
+  command = plan
+
+  variables {
+    prefix             = "test"
+    bootstrap_admin_vm = true
+  }
+
+  expect_failures = [var.bootstrap_admin_vm]
+}
+
 run "additional_application_owners_are_deduplicated" {
   command = plan
 

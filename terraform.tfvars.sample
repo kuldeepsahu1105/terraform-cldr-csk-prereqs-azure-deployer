@@ -29,6 +29,8 @@ enable_nat_gateway = false
 # Optional administration path.
 create_azure_bastion = false
 create_admin_vm      = false
+# Set true with create_admin_vm to install the CSK toolchain and wait for readiness.
+# bootstrap_admin_vm  = true
 # admin_ssh_public_key = "ssh-ed25519 AAAA..."
 
 # Optional downstream storage and DNS.

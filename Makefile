@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check init validate dashboard-test test check docs
+.PHONY: fmt fmt-check init validate dashboard-test bootstrap-test test check docs
 
 fmt:
 	terraform fmt -recursive
@@ -15,7 +15,10 @@ validate:
 dashboard-test:
 	python3 dashboards/grafana/validate.py
 
-test: dashboard-test
+bootstrap-test:
+	python3 tests/test_admin_vm_bootstrap.py
+
+test: dashboard-test bootstrap-test
 	terraform test
 
 check: fmt-check validate test

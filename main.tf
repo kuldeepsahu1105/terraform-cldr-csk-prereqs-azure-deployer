@@ -62,6 +62,7 @@ module "admin" {
   create_azure_bastion   = var.create_azure_bastion
   bastion_subnet_id      = module.network.azure_bastion_subnet_id
   create_admin_vm        = var.create_admin_vm
+  bootstrap_admin_vm     = var.bootstrap_admin_vm
   admin_vm_subnet_id     = lookup(module.network.all_subnet_ids, var.admin_vm_subnet_key, "")
   admin_vm_size          = var.admin_vm_size
   admin_username         = var.admin_username

@@ -1,0 +1,227 @@
+#!/bin/bash
+
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+
+set -Eeuo pipefail
+
+LOG_FILE="/var/log/csk-admin-vm-bootstrap.log"
+STATE_DIR="/var/lib/csk-admin-bootstrap"
+install -d -m 0755 /var/log "$STATE_DIR"
+touch "$LOG_FILE"
+chmod 0644 "$LOG_FILE"
+rm -f "$STATE_DIR/complete" "$STATE_DIR/failed"
+exec > >(tee -a "$LOG_FILE") 2>&1
+
+log() { echo "[$(date -u '+%Y-%m-%dT%H:%M:%SZ')] $*"; }
+trap 'status=$?; trap - EXIT; if [ "$status" -ne 0 ]; then touch "$STATE_DIR/failed"; log "Bootstrap failed with status $status near line $LINENO"; fi; exit "$status"' EXIT
+
+log "=== CSK admin VM bootstrap started ==="
+log "Bootstrap log: $LOG_FILE"
+
+ANSIBLE_CORE_VERSION="${ansible_core_version}"
+TOFU_VERSION="${tofu_version}"
+ORAS_VERSION="${oras_version}"
+KUBECTL_MINOR="${kubectl_minor}"
+CLUSTERCTL_VERSION="${clusterctl_version}"
+KIND_VERSION="${kind_version}"
+YQ_VERSION="${yq_version}"
+
+log "=== Install system prerequisites ==="
+apt-get update
+apt-get install -y ca-certificates curl gnupg lsb-release unzip git jq python3-pip python3-venv
+
+log "=== Install Docker ==="
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+  > /etc/apt/sources.list.d/docker.list
+apt-get update
+apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now docker
+docker --version
+
+log "=== Install Podman ==="
+apt-get install -y podman
+podman --version
+
+ADMIN_USER="$(getent passwd 1000 | cut -d: -f1)"
+if [ -z "$ADMIN_USER" ]; then
+  log "Could not find the Azure admin login with UID 1000."
+  exit 1
+fi
+usermod -a -G docker "$ADMIN_USER"
+if getent group podman >/dev/null; then
+  usermod -a -G podman "$ADMIN_USER"
+fi
+
+log "=== Install Azure CLI ==="
+curl -fsSL https://packages.microsoft.com/keys/microsoft.asc \
+  | gpg --batch --yes --dearmor -o /etc/apt/keyrings/microsoft.gpg
+chmod a+r /etc/apt/keyrings/microsoft.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ $(. /etc/os-release && echo "$VERSION_CODENAME") main" \
+  > /etc/apt/sources.list.d/azure-cli.list
+apt-get update
+apt-get install -y azure-cli
+az version
+
+log "=== Create shared Python virtual environment ==="
+VENV_DIR="/opt/csk-venv"
+WORKSPACE_GROUP="csk"
+python3 -m venv "$VENV_DIR"
+if ! getent group "$WORKSPACE_GROUP" >/dev/null; then
+  addgroup --system "$WORKSPACE_GROUP"
+fi
+chgrp -R "$WORKSPACE_GROUP" "$VENV_DIR"
+chmod -R u=rwX,g=rwX,o=rX "$VENV_DIR"
+find "$VENV_DIR" -type d -exec chmod g+s {} +
+usermod -a -G "$WORKSPACE_GROUP" "$ADMIN_USER"
+
+log "=== Install Ansible Core and collections ==="
+"$VENV_DIR/bin/pip" install "ansible-core==$ANSIBLE_CORE_VERSION" netaddr
+mkdir -p /usr/share/ansible/collections
+for collection in \
+  ansible.posix \
+  ansible.utils \
+  ansible.netcommon \
+  community.general \
+  kubernetes.core \
+  community.kubernetes; do
+  "$VENV_DIR/bin/ansible-galaxy" collection install -p /usr/share/ansible/collections "$collection"
+done
+
+log "=== Install OpenTofu ==="
+TOFU_ARCH="$(dpkg --print-architecture)"
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 300 \
+  "https://github.com/opentofu/opentofu/releases/download/v$${TOFU_VERSION}/tofu_$${TOFU_VERSION}_linux_$${TOFU_ARCH}.zip" \
+  -o /tmp/tofu.zip
+mkdir -p /tmp/tofu-bin
+unzip -q /tmp/tofu.zip -d /tmp/tofu-bin
+install -m 0755 /tmp/tofu-bin/tofu /usr/local/bin/tofu
+rm -rf /tmp/tofu.zip /tmp/tofu-bin
+tofu version
+
+log "=== Install ORAS CLI ==="
+ORAS_ARCH="$(dpkg --print-architecture)"
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 300 \
+  "https://github.com/oras-project/oras/releases/download/v$${ORAS_VERSION}/oras_$${ORAS_VERSION}_linux_$${ORAS_ARCH}.tar.gz" \
+  -o /tmp/oras.tar.gz
+tar -xzf /tmp/oras.tar.gz -C /tmp oras
+install -m 0755 /tmp/oras /usr/local/bin/oras
+rm -f /tmp/oras.tar.gz /tmp/oras
+oras version
+
+log "=== Install Flux CLI ==="
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 300 https://fluxcd.io/install.sh | bash
+flux --version
+
+log "=== Install kubectl ==="
+curl -fsSL "https://pkgs.k8s.io/core:/stable:/v$${KUBECTL_MINOR}/deb/Release.key" \
+  | gpg --batch --yes --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v$${KUBECTL_MINOR}/deb/ /" \
+  > /etc/apt/sources.list.d/kubernetes.list
+apt-get update
+apt-get install -y kubectl
+kubectl version --client
+
+log "=== Install Helm ==="
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 300 \
+  https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+helm version
+
+log "=== Install yq ==="
+YQ_ARCH="$(dpkg --print-architecture)"
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 300 \
+  "https://github.com/mikefarah/yq/releases/download/v$${YQ_VERSION}/yq_linux_$${YQ_ARCH}" \
+  -o /usr/local/bin/yq
+chmod 0755 /usr/local/bin/yq
+yq --version
+
+log "=== Install clusterctl ==="
+CLUSTERCTL_ARCH="$(dpkg --print-architecture)"
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 300 \
+  "https://github.com/kubernetes-sigs/cluster-api/releases/download/v$${CLUSTERCTL_VERSION}/clusterctl-linux-$${CLUSTERCTL_ARCH}" \
+  -o /usr/local/bin/clusterctl
+chmod 0755 /usr/local/bin/clusterctl
+clusterctl version
+
+log "=== Install kind ==="
+KIND_ARCH="$(dpkg --print-architecture)"
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 300 \
+  "https://kind.sigs.k8s.io/dl/v$${KIND_VERSION}/kind-linux-$${KIND_ARCH}" \
+  -o /usr/local/bin/kind
+chmod 0755 /usr/local/bin/kind
+kind version
+
+log "=== Install k9s ==="
+case "$(dpkg --print-architecture)" in
+  amd64|arm64) K9S_ARCH="$(dpkg --print-architecture)" ;;
+  *) log "Unsupported architecture for k9s: $(dpkg --print-architecture)"; exit 1 ;;
+esac
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 300 \
+  "https://github.com/derailed/k9s/releases/latest/download/k9s_Linux_$${K9S_ARCH}.tar.gz" \
+  -o /tmp/k9s.tar.gz
+tar -xzf /tmp/k9s.tar.gz -C /tmp k9s
+install -m 0755 /tmp/k9s /usr/local/bin/k9s
+rm -f /tmp/k9s.tar.gz /tmp/k9s
+k9s version
+
+log "=== Install Caddy ==="
+install -m 0755 -d /usr/share/keyrings
+curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+  | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
+  > /etc/apt/sources.list.d/caddy-stable.list
+apt-get update
+apt-get install -y caddy
+install -m 0755 -d /etc/caddy/Caddyfile.d
+cat > /etc/caddy/Caddyfile <<'EOF'
+import /etc/caddy/Caddyfile.d/*.caddyfile
+EOF
+cat > /etc/caddy/Caddyfile.d/placeholder.caddyfile <<'EOF'
+# Remove once you add your own *.caddyfile site configs.
+http://localhost {
+    respond "Caddy is running" 200
+}
+EOF
+systemctl enable --now caddy
+caddy version
+
+log "=== Configure interactive shared venv ==="
+cat > /etc/profile.d/csk-venv.sh <<'EOF'
+case "$-" in
+  *i*) ;;
+  *) return ;;
+esac
+if [ -z "$${VIRTUAL_ENV:-}" ] && [ -r /opt/csk-venv/bin/activate ]; then
+    . /opt/csk-venv/bin/activate
+fi
+EOF
+chmod 0644 /etc/profile.d/csk-venv.sh
+if ! grep -qF '. /etc/profile.d/csk-venv.sh' /etc/bash.bashrc; then
+  cat >> /etc/bash.bashrc <<'EOF'
+if [ -r /etc/profile.d/csk-venv.sh ]; then
+    . /etc/profile.d/csk-venv.sh
+fi
+EOF
+fi
+for rc in /etc/skel/.bashrc /root/.bashrc "/home/$${ADMIN_USER}/.bashrc"; do
+  [ -f "$rc" ] || continue
+  if ! grep -qF '# csk-venv prompt' "$rc"; then
+    cat >> "$rc" <<'EOF'
+# csk-venv prompt
+if [ -n "$${VIRTUAL_ENV:-}" ] && [ "$${PS1#(csk-venv) }" = "$${PS1}" ]; then
+    PS1="(csk-venv) $${PS1}"
+fi
+EOF
+  fi
+done
+
+touch "$STATE_DIR/complete"
+trap - EXIT
+log "=== Bootstrap complete ==="
+log "Review bootstrap output anytime: sudo less $LOG_FILE"
