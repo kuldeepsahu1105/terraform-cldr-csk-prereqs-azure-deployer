@@ -9,8 +9,39 @@ locals {
     yq_version           = "4.44.3"
   }
   admin_vm_bootstrap_template_vars = merge(local.admin_vm_tool_versions, {
-    admin_username_base64 = base64encode(var.admin_username)
+    admin_username_base64      = base64encode(var.admin_username)
+    dns_toolkit_install_script = local.admin_vm_dns_toolkit_install_script
   })
+  admin_vm_dns_toolkit_source_directory = "${path.module}/../../scripts/ccf-dns"
+  admin_vm_dns_toolkit_directory        = "/opt/csk-dns-toolkit"
+  admin_vm_dns_toolkit_files = sort(tolist(fileset(
+    local.admin_vm_dns_toolkit_source_directory,
+    "**"
+  )))
+  admin_vm_dns_toolkit_install_script = var.install_admin_vm_dns_toolkit ? join("\n", concat(
+    [
+      "log \"=== Install Azure DNS toolkit ===\"",
+      "DNS_TOOLKIT_DIR=\"${local.admin_vm_dns_toolkit_directory}\"",
+      "install -d -m 0755 \"$DNS_TOOLKIT_DIR\"",
+    ],
+    [
+      for index, relative_path in local.admin_vm_dns_toolkit_files : format(
+        "install -d -m 0755 %q\ncat > %q <<'CSK_ADMIN_DNS_FILE_%02d_EOF'\n%s\nCSK_ADMIN_DNS_FILE_%02d_EOF\nchmod %s %q",
+        dirname("${local.admin_vm_dns_toolkit_directory}/${relative_path}"),
+        "${local.admin_vm_dns_toolkit_directory}/${relative_path}",
+        index,
+        file("${local.admin_vm_dns_toolkit_source_directory}/${relative_path}"),
+        index,
+        endswith(relative_path, ".sh") ? "0755" : "0644",
+        "${local.admin_vm_dns_toolkit_directory}/${relative_path}",
+      )
+    ],
+    [
+      "chown -R \"$ADMIN_USER:$WORKSPACE_GROUP\" \"$DNS_TOOLKIT_DIR\"",
+      "log \"Azure DNS toolkit installed at $DNS_TOOLKIT_DIR\"",
+    ]
+  )) : ""
+  admin_vm_dns_toolkit_readiness_command = var.install_admin_vm_dns_toolkit ? "for script in /opt/csk-dns-toolkit/*.sh; do test -x \"$script\"; bash -n \"$script\"; done; test -r /opt/csk-dns-toolkit/README.md;" : ""
   admin_vm_bootstrap_script = templatefile(
     "${path.module}/../../files/admin-vm-bootstrap.sh.tftpl",
     local.admin_vm_bootstrap_template_vars
@@ -132,6 +163,6 @@ resource "azurerm_virtual_machine_extension" "admin_bootstrap_readiness" {
   auto_upgrade_minor_version = true
 
   settings = jsonencode({
-    commandToExecute = "bash -c 'set -euo pipefail; status_rc=0; cloud_init_status=$(cloud-init status --wait 2>&1) || status_rc=$?; printf \"%s\\n\" \"$cloud_init_status\"; if [ \"$status_rc\" -ne 0 ] && ! printf \"%s\\n\" \"$cloud_init_status\" | grep -q \"^status: done$\"; then tail -n 100 /var/log/csk-admin-vm-bootstrap.log; exit \"$status_rc\"; fi; test -f /var/lib/csk-admin-bootstrap/complete || { tail -n 100 /var/log/csk-admin-vm-bootstrap.log; exit 1; }; az version >/dev/null; docker --version >/dev/null; podman --version >/dev/null; /opt/csk-venv/bin/ansible --version >/dev/null; tofu version >/dev/null; oras version >/dev/null; flux --version >/dev/null; kubectl version --client >/dev/null; helm version --short >/dev/null; yq --version >/dev/null; clusterctl version >/dev/null; kind version >/dev/null; k9s version >/dev/null; caddy version >/dev/null; systemctl is-active --quiet caddy'"
+    commandToExecute = "bash -c 'set -euo pipefail; status_rc=0; cloud_init_status=$(cloud-init status --wait 2>&1) || status_rc=$?; printf \"%s\\n\" \"$cloud_init_status\"; if [ \"$status_rc\" -ne 0 ] && ! printf \"%s\\n\" \"$cloud_init_status\" | grep -q \"^status: done$\"; then tail -n 100 /var/log/csk-admin-vm-bootstrap.log; exit \"$status_rc\"; fi; test -f /var/lib/csk-admin-bootstrap/complete || { tail -n 100 /var/log/csk-admin-vm-bootstrap.log; exit 1; }; az version >/dev/null; docker --version >/dev/null; podman --version >/dev/null; /opt/csk-venv/bin/ansible --version >/dev/null; tofu version >/dev/null; oras version >/dev/null; flux --version >/dev/null; kubectl version --client >/dev/null; helm version --short >/dev/null; yq --version >/dev/null; clusterctl version >/dev/null; kind version >/dev/null; k9s version >/dev/null; caddy version >/dev/null; systemctl is-active --quiet caddy; ${local.admin_vm_dns_toolkit_readiness_command}'"
   })
 }

@@ -297,6 +297,17 @@ variable "bootstrap_admin_vm" {
   }
 }
 
+variable "install_admin_vm_dns_toolkit" {
+  type        = bool
+  description = "Install the local Azure DNS/Caddy toolkit on the bootstrapped admin VM."
+  default     = false
+
+  validation {
+    condition     = !var.install_admin_vm_dns_toolkit || var.bootstrap_admin_vm
+    error_message = "install_admin_vm_dns_toolkit requires bootstrap_admin_vm = true."
+  }
+}
+
 variable "admin_vm_subnet_key" {
   type        = string
   description = "Key from private_subnets or public_subnets used for the admin VM."

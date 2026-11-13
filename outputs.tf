@@ -156,6 +156,11 @@ output "admin_vm_bootstrap_enabled" {
   value       = module.admin.admin_vm_bootstrap_enabled
 }
 
+output "admin_vm_dns_toolkit_enabled" {
+  description = "Whether the local Azure DNS/Caddy toolkit is installed on the admin VM."
+  value       = module.admin.admin_vm_dns_toolkit_enabled
+}
+
 output "azure_bastion_fqdn" {
   description = "Azure Bastion DNS name, or null."
   value       = module.admin.azure_bastion_fqdn

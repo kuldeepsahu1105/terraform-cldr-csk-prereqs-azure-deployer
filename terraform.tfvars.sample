@@ -31,6 +31,8 @@ create_azure_bastion = false
 create_admin_vm      = false
 # Set true with create_admin_vm to install the CSK toolchain and wait for readiness.
 # bootstrap_admin_vm  = true
+# Set true with bootstrap_admin_vm to bundle the Azure DNS/Caddy scripts and README.
+# install_admin_vm_dns_toolkit = true
 # admin_ssh_public_key = "ssh-ed25519 AAAA..."
 
 # Optional downstream storage and DNS.

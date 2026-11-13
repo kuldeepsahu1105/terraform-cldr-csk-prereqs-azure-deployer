@@ -27,6 +27,10 @@ variable "bootstrap_admin_vm" {
   type = bool
 }
 
+variable "install_admin_vm_dns_toolkit" {
+  type = bool
+}
+
 variable "admin_vm_subnet_id" {
   type = string
 }

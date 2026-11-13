@@ -23,12 +23,13 @@ TOOL_VERSIONS = {
 }
 
 
-def rendered_script(admin_username="cskadmin"):
+def rendered_script(admin_username="cskadmin", dns_toolkit_install_script=""):
     script = TEMPLATE
     for name, value in TOOL_VERSIONS.items():
         script = script.replace("${" + name + "}", value)
     username = base64.b64encode(admin_username.encode()).decode()
     script = script.replace("${admin_username_base64}", username)
+    script = script.replace("${dns_toolkit_install_script}", dns_toolkit_install_script)
     return script.replace("$${", "${")
 
 
@@ -152,6 +153,61 @@ fi
         assert "# csk-venv prompt" in (home / ".bashrc").read_text()
 
 
+def test_dns_toolkit_is_bundled_and_counts_toward_custom_data_limit():
+    source_directory = ROOT / "scripts/ccf-dns"
+    source_files = sorted(path for path in source_directory.rglob("*") if path.is_file())
+    assert {path.name for path in source_files} == {
+        "README.md",
+        "sync-awc-core.sh",
+        "sync-awc-data-services.sh",
+        "sync-azure-records.sh",
+        "sync-private-records.sh",
+        "sync-public-records.sh",
+    }
+
+    install_commands = [
+        'log "=== Install Azure DNS toolkit ==="',
+        'DNS_TOOLKIT_DIR="/opt/csk-dns-toolkit"',
+        'install -d -m 0755 "$DNS_TOOLKIT_DIR"',
+    ]
+    for index, source in enumerate(source_files):
+        relative_path = source.relative_to(source_directory).as_posix()
+        destination = f"/opt/csk-dns-toolkit/{relative_path}"
+        delimiter = f"CSK_ADMIN_DNS_FILE_{index:02d}_EOF"
+        assert delimiter not in source.read_text().splitlines()
+        install_commands.extend(
+            [
+                f"install -d -m 0755 {shlex.quote(str(Path(destination).parent))}",
+                f"cat > {shlex.quote(destination)} <<'{delimiter}'",
+                source.read_text(),
+                delimiter,
+                f"chmod {'0755' if source.suffix == '.sh' else '0644'} {shlex.quote(destination)}",
+            ]
+        )
+    install_commands.extend(
+        [
+            'chown -R "$ADMIN_USER:$WORKSPACE_GROUP" "$DNS_TOOLKIT_DIR"',
+            'log "Azure DNS toolkit installed at $DNS_TOOLKIT_DIR"',
+        ]
+    )
+    dns_install_script = "\n".join(install_commands)
+
+    script = rendered_script(dns_toolkit_install_script=dns_install_script)
+    subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+    assert all(source.read_text() in dns_install_script for source in source_files)
+    assert "fileset(" in (ROOT / "modules/admin/main.tf").read_text()
+
+    admin_module = (ROOT / "modules/admin/main.tf").read_text()
+    packaging_block = admin_module.split("admin_vm_dns_toolkit_install_script =", 1)[1].split(
+        "admin_vm_bootstrap_script =", 1
+    )[0]
+    assert 'file("${local.admin_vm_dns_toolkit_source_directory}/${relative_path}")' in packaging_block
+    assert "curl" not in packaging_block
+    assert "wget" not in packaging_block
+    assert "length(base64encode(local.admin_vm_bootstrap_script)) <= 65536" in admin_module
+    assert len(base64.b64encode(script.encode())) <= 65536
+
+
 def test_prompt_prefix_is_added_once():
     prompt = extract_heredoc(r"# csk-venv prompt\n(.*?)\nEOF")
     for environment, ps1, expected in (
@@ -179,4 +235,5 @@ if __name__ == "__main__":
     test_bootstrap_script_syntax_and_prerequisite_checks()
     test_interactive_shell_activates_shared_venv_without_overriding_existing()
     test_configured_admin_user_is_used_when_uid_1000_is_reserved()
+    test_dns_toolkit_is_bundled_and_counts_toward_custom_data_limit()
     test_prompt_prefix_is_added_once()

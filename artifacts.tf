@@ -47,10 +47,11 @@ locals {
       role_assignments            = local.workload_role_assignments
     }
     admin = {
-      vm_private_ip     = module.admin.admin_vm_private_ip
-      vm_public_ip      = module.admin.admin_vm_public_ip
-      bastion_fqdn      = module.admin.azure_bastion_fqdn
-      bootstrap_enabled = module.admin.admin_vm_bootstrap_enabled
+      vm_private_ip       = module.admin.admin_vm_private_ip
+      vm_public_ip        = module.admin.admin_vm_public_ip
+      bastion_fqdn        = module.admin.azure_bastion_fqdn
+      bootstrap_enabled   = module.admin.admin_vm_bootstrap_enabled
+      dns_toolkit_enabled = module.admin.admin_vm_dns_toolkit_enabled
     }
   }
 

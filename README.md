@@ -255,6 +255,8 @@ See [the full reference](docs/README-full-reference.md) for feature dependencies
 
 Set `bootstrap_admin_vm = true` together with `create_admin_vm = true` to install Azure CLI, Docker, Podman, the pinned CSK toolchain, and Caddy on Ubuntu. Terraform waits for cloud-init and checks the installed tools through the Azure VM Custom Script extension; no SSH connection or deployment credential is required. Bootstrap logs remain at `/var/log/csk-admin-vm-bootstrap.log`, and interactive shells activate `/opt/csk-venv`. The VM's system-assigned identity is available for a later `az login --identity` after you grant it the required Azure roles.
 
+Set `install_admin_vm_dns_toolkit = true` with the bootstrap flag to also install the repository's Azure DNS/Caddy scripts and README under `/opt/csk-dns-toolkit`. The exact checked-out files are embedded in Azure custom data; the VM does not clone a repository or download toolkit scripts from unpinned URLs. Terraform includes the optional toolkit in its custom-data size validation.
+
 ## Grafana dashboards
 
 The portable [Cloudera platform overview dashboard](dashboards/grafana/README.md) covers Kubernetes health, alerts, and CPU and memory usage.

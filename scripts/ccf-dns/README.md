@@ -5,6 +5,12 @@ Caddy reverse-proxy snippets. Terraform creates the optional public/private
 zones and VNet links; these scripts do not create zones, delegation, or
 endpoints, and are not invoked by Terraform.
 
+When installed by the opt-in admin VM bootstrap, the toolkit and this README
+are placed together in `/opt/csk-dns-toolkit`; invoke scripts by their absolute
+path there instead of the repository-relative paths shown in examples below.
+The installed copy is bundled from the Terraform checkout and needs no
+repository clone or separate toolkit download.
+
 ## Ownership and safety
 
 Choose one owner for each DNS record set. Do not run these scripts against

@@ -226,6 +226,8 @@ EOF
   fi
 done
 
+${dns_toolkit_install_script}
+
 touch "$STATE_DIR/complete"
 trap - EXIT
 log "=== Bootstrap complete ==="

@@ -365,6 +365,47 @@ run "admin_vm_bootstrap_requires_admin_vm" {
   expect_failures = [var.bootstrap_admin_vm]
 }
 
+run "admin_vm_dns_toolkit_is_opt_in" {
+  command = plan
+
+  variables {
+    prefix = "test"
+  }
+
+  assert {
+    condition     = !output.admin_vm_dns_toolkit_enabled
+    error_message = "The Azure DNS toolkit must remain disabled by default."
+  }
+}
+
+run "admin_vm_dns_toolkit_is_bundled_with_bootstrap" {
+  command = plan
+
+  variables {
+    prefix                       = "test"
+    create_admin_vm              = true
+    bootstrap_admin_vm           = true
+    install_admin_vm_dns_toolkit = true
+    admin_ssh_public_key         = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXvYtHqlCP+JZDOm4XYxCso0lz8V1cShlNnmzLVF6qA test"
+  }
+
+  assert {
+    condition     = output.admin_vm_dns_toolkit_enabled
+    error_message = "The opt-in Azure DNS toolkit must be enabled on the admin VM."
+  }
+}
+
+run "admin_vm_dns_toolkit_requires_bootstrap" {
+  command = plan
+
+  variables {
+    prefix                       = "test"
+    install_admin_vm_dns_toolkit = true
+  }
+
+  expect_failures = [var.install_admin_vm_dns_toolkit]
+}
+
 run "additional_application_owners_are_deduplicated" {
   command = plan
 

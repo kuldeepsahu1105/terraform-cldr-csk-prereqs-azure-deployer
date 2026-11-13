@@ -148,6 +148,28 @@ Helm, Flux, and k9s use their upstream package/install channels. The bootstrap
 does not log in or save credentials. After granting the VM's system-assigned
 identity the required roles, use `az login --identity`.
 
+The separate `install_admin_vm_dns_toolkit` switch also defaults to `false` and
+requires `bootstrap_admin_vm = true`. When enabled, Terraform embeds the
+checked-out `scripts/ccf-dns` toolkit into Azure custom data and installs every
+script and its README under `/opt/csk-dns-toolkit`; the VM makes no Git clone or
+unpinned download for these files. The toolkit uses the installed Azure CLI,
+`jq`, and Caddy. Read `/opt/csk-dns-toolkit/README.md` and invoke the scripts
+there, for example:
+
+```bash
+/opt/csk-dns-toolkit/sync-public-records.sh dns \
+  --resource-group dns-rg \
+  --zone-name ccf.example.com \
+  --prefix ccf \
+  --endpoint-ip 192.0.2.10 \
+  --dry-run
+```
+
+The bootstrap readiness extension checks that every installed DNS shell script
+is executable and passes `bash -n`. The VM custom-data size precondition
+includes the entire optional toolkit payload, so plans fail rather than
+submitting an oversized Azure custom-data value.
+
 The script writes persistent output to
 `/var/log/csk-admin-vm-bootstrap.log` and completion/failure markers under
 `/var/lib/csk-admin-bootstrap/`. The Azure Custom Script extension waits for
