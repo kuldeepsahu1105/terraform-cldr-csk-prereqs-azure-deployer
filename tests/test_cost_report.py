@@ -1,5 +1,7 @@
 import copy
+import csv
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -149,6 +151,170 @@ class CostReportTests(unittest.TestCase):
         self.prices["response"]["Items"][0]["isPrimaryMeterRegion"] = False
         self.config["period"] = {"start": "2027-01-01T00:00:00Z", "end": "2027-01-02T00:00:00Z"}
         self.assertEqual(self.generate()["estimates"]["lines"][0]["amount"], "2.40")
+
+    def add_resource(self, kind, name, values):
+        resource = {"address": f"{kind}.{name}", "mode": "managed", "type": kind,
+                    "provider_name": "registry.terraform.io/hashicorp/azurerm", "values": values}
+        self.inventory["planned_values"]["root_module"]["resources"].append(resource)
+        return resource["address"]
+
+    def bind(self, key, rate="0.1", extra_tier=None):
+        service, product, sku, meter, unit, region = reporter.METERS[key]
+        region = "eastus" if region == "regional" else region
+        item = {"serviceName": service, "productName": product, "skuName": sku, "meterName": meter,
+                "unitOfMeasure": unit, "armRegionName": region, "currencyCode": "USD",
+                "type": "Consumption", "meterId": "meter-" + key, "skuId": "sku-" + key,
+                "effectiveStartDate": "2024-01-01T00:00:00Z", "tierMinimumUnits": 0, "retailPrice": rate}
+        self.prices["response"]["Items"].append(item)
+        self.config.setdefault("price_bindings", {})[key] = {
+            "meterId": item["meterId"], "skuId": item["skuId"]}
+        if extra_tier is not None:
+            higher = copy.deepcopy(item)
+            higher["tierMinimumUnits"] = extra_tier
+            self.prices["response"]["Items"].append(higher)
+        return item
+
+    def test_network_and_bastion_meters_and_explicit_usage(self):
+        nat = self.add_resource("azurerm_nat_gateway", "n", {"location": "eastus", "sku_name": "Standard"})
+        self.add_resource("azurerm_public_ip", "ip", {"location": "eastus", "sku": "Standard",
+                                                       "allocation_method": "Static", "ip_version": "IPv4"})
+        self.add_resource("azurerm_bastion_host", "b", {"location": "eastus", "sku": "Basic"})
+        for key in ("nat_hours", "nat_data", "public_ip_hours", "bastion_hours"):
+            self.bind(key)
+        self.config["usage"] = {nat: {"nat_data_gb": "15"}}
+        lines = {line["dimension"]: line for line in self.generate()["estimates"]["lines"]}
+        self.assertEqual(lines["nat_hours"]["amount"], "2.40")
+        self.assertEqual(lines["nat_data"]["amount"], "1.50")
+        self.assertEqual(lines["public_ip_hours"]["amount"], "2.40")
+        self.assertEqual(lines["bastion_hours"]["amount"], "2.40")
+        del self.config["usage"][nat]["nat_data_gb"]
+        line = next(line for line in self.generate()["estimates"]["lines"] if line["dimension"] == "nat_data")
+        self.assertIsNone(line["amount"])
+
+    def test_disk_requires_confirmed_tier_size_and_performance(self):
+        vm = self.inventory["planned_values"]["root_module"]["child_modules"][0]["resources"][0]
+        vm["values"]["os_disk"] = [{"disk_size_gb": 64, "storage_account_type": "Premium_LRS"}]
+        address = vm["address"]
+        self.bind("premium_disk:P6", "6")
+        self.config["monthly_hours"] = "720"
+        self.config["usage"] = {address: {"disk_tier": "P6", "disk_default_performance": True}}
+        disk = next(line for line in self.generate()["estimates"]["lines"] if line["dimension"] == "premium_disk")
+        self.assertEqual(disk["amount"], "0.20")
+        vm["values"]["os_disk"][0]["disk_size_gb"] = None
+        disk = next(line for line in self.generate()["estimates"]["lines"] if line["dimension"] == "premium_disk")
+        self.assertIsNone(disk["amount"])
+        vm["values"]["os_disk"][0]["disk_size_gb"] = 64
+        vm["values"]["os_disk"][0]["managed_disk_id"] = "/disk/1"
+        self.add_resource("azurerm_managed_disk", "duplicate", {"id": "/disk/1"})
+        with self.assertRaisesRegex(reporter.ReportError, "duplicated"):
+            self.generate()
+
+    def test_storage_and_dns_tier_scope_and_no_quota_inference(self):
+        account_id = "/subscriptions/example/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/a"
+        account = self.add_resource("azurerm_storage_account", "a", {
+            "id": account_id, "location": "eastus", "account_tier": "Standard",
+            "account_replication_type": "ZRS", "account_kind": "StorageV2",
+            "access_tier": "Hot", "is_hns_enabled": False})
+        share = self.add_resource("azurerm_storage_share", "f", {
+            "storage_account_id": account_id, "access_tier": "TransactionOptimized", "quota": 500})
+        zone = self.add_resource("azurerm_dns_zone", "d", {})
+        self.config["period"] = {"start": "2025-01-01T00:00:00Z", "end": "2025-02-01T00:00:00Z"}
+        self.config["monthly_hours"] = "744"
+        self.prices["collected_at"] = "2025-02-02T00:00:00Z"
+        self.bind("blob_capacity", "0.02", 51200)
+        self.bind("file_capacity", "0.08")
+        self.bind("public_dns_zone", "0.5", 25)
+        self.bind("public_dns_queries", "0.4", 1000)
+        self.config["usage"] = {
+            account: {"blob_average_gb": "100", "tier_scope_usage": {"blob_capacity": "200"}},
+            share: {"file_average_gb": "10"},
+            zone: {"dns_queries": "2000000", "tier_scope_usage": {
+                "public_dns_zone": "5", "public_dns_queries": "2"}}}
+        lines = {line["dimension"]: line for line in self.generate()["estimates"]["lines"]}
+        self.assertEqual(lines["blob_capacity"]["amount"], "2.00")
+        self.assertEqual(lines["file_capacity"]["amount"], "0.80")
+        self.assertEqual(lines["public_dns_zone"]["amount"], "0.50")
+        self.assertEqual(lines["public_dns_queries"]["amount"], "0.80")
+        self.config["usage"][account]["tier_scope_usage"]["blob_capacity"] = "60000"
+        del self.config["usage"][share]["file_average_gb"]
+        del self.config["usage"][zone]["tier_scope_usage"]["public_dns_zone"]
+        lines = {line["dimension"]: line for line in self.generate()["estimates"]["lines"]}
+        for key in ("blob_capacity", "file_capacity", "public_dns_zone"):
+            self.assertIsNone(lines[key]["amount"])
+        rendered = reporter.render(self.generate())
+        csv_lines = list(csv.DictReader(io.StringIO(rendered[".csv"])))
+        file_line = next(row for row in csv_lines if row["dimension"] == "file_capacity")
+        self.assertIn("Missing required usage", file_line["reason"])
+        self.assertIn("Missing required usage", rendered[".txt"])
+        json.loads(rendered[".json"])
+
+    def test_wrong_meter_and_unproven_share_account(self):
+        account_id = "/account/a"
+        self.add_resource("azurerm_storage_account", "a", {"id": account_id, "location": "eastus",
+                          "account_tier": "Standard", "account_replication_type": "ZRS", "account_kind": "StorageV2"})
+        share = self.add_resource("azurerm_storage_share", "s", {"storage_account_id": None,
+                                                                   "access_tier": "TransactionOptimized"})
+        price = self.bind("file_capacity")
+        self.config["monthly_hours"] = "720"
+        self.config["usage"] = {share: {"file_average_gb": "20"}}
+        line = next(line for line in self.generate()["estimates"]["lines"] if line["dimension"] == "file_capacity")
+        self.assertIsNone(line["amount"])
+        price["meterName"] = "unrelated"
+        with self.assertRaisesRegex(reporter.ReportError, "wrong meter"):
+            self.generate()
+
+    def test_shared_tier_scope_cannot_understate_total_usage(self):
+        first = self.add_resource("azurerm_dns_zone", "first", {})
+        second = self.add_resource("azurerm_dns_zone", "second", {})
+        self.config["period"] = {"start": "2025-01-01T00:00:00Z", "end": "2025-02-01T00:00:00Z"}
+        self.bind("public_dns_zone", extra_tier=25)
+        self.config["usage"] = {
+            first: {"tier_scope_usage": {"public_dns_zone": "1"}},
+            second: {"tier_scope_usage": {"public_dns_zone": "1"}}}
+        with self.assertRaisesRegex(reporter.ReportError, "combined resource usage"):
+            self.generate()
+        self.config["usage"][second]["tier_scope_usage"]["public_dns_zone"] = "2"
+        with self.assertRaisesRegex(reporter.ReportError, "inconsistent"):
+            self.generate()
+
+    def test_known_tiered_meter_without_higher_tier_stays_unknown(self):
+        zone = self.add_resource("azurerm_dns_zone", "d", {})
+        self.config["period"] = {"start": "2025-01-01T00:00:00Z", "end": "2025-02-01T00:00:00Z"}
+        self.bind("public_dns_zone")
+        self.config["usage"] = {zone: {"tier_scope_usage": {"public_dns_zone": "5"}}}
+        line = next(line for line in self.generate()["estimates"]["lines"] if line["dimension"] == "public_dns_zone")
+        self.assertIsNone(line["amount"])
+        self.assertIn("no higher tier", line["reason"])
+
+    def test_partial_month_and_unsupported_public_ip_are_unknown(self):
+        zone = self.add_resource("azurerm_private_dns_zone", "d", {})
+        self.add_resource("azurerm_public_ip", "ip", {"location": "eastus", "sku": "Standard",
+                                                       "allocation_method": "Static", "ip_version": "IPv6"})
+        self.bind("private_dns_zone", extra_tier=25)
+        self.bind("public_ip_hours")
+        self.config["usage"] = {zone: {"tier_scope_usage": {"private_dns_zone": "1"}}}
+        lines = {line["dimension"]: line for line in self.generate()["estimates"]["lines"]}
+        self.assertIsNone(lines["private_dns_zone"]["amount"])
+        self.assertIsNone(lines["public_ip_hours"]["amount"])
+
+    def test_dns_public_private_share_subscription_tier(self):
+        private = self.add_resource("azurerm_private_dns_zone", "private", {})
+        public = self.add_resource("azurerm_dns_zone", "public", {})
+        self.bind("private_dns_queries")
+        self.config["usage"] = {
+            private: {"dns_queries": "2000000", "tier_scope_usage": {"private_dns_queries": "3"}},
+            public: {"dns_queries": "2000000", "tier_scope_usage": {"public_dns_queries": "3"}}}
+        line = next(line for line in self.generate()["estimates"]["lines"]
+                    if line["dimension"] == "private_dns_queries")
+        self.assertIsNone(line["amount"])
+        self.bind("public_dns_queries", extra_tier=1000)
+        with self.assertRaisesRegex(reporter.ReportError, "combined resource usage"):
+            self.generate()
+        self.config["usage"][private]["tier_scope_usage"]["private_dns_queries"] = "4"
+        self.config["usage"][public]["tier_scope_usage"]["public_dns_queries"] = "4"
+        lines = {line["dimension"]: line for line in self.generate()["estimates"]["lines"]}
+        self.assertEqual(lines["private_dns_queries"]["amount"], "0.20")
+        self.assertEqual(lines["public_dns_queries"]["amount"], "0.20")
 
 
 if __name__ == "__main__":
