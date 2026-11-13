@@ -68,6 +68,11 @@ output "storage_file_share_name" {
   value       = module.storage.file_share_name
 }
 
+output "storage_file_share_resource_group_name" {
+  description = "Resource group containing the managed Azure Files share, or null."
+  value       = module.storage.file_share_resource_group_name
+}
+
 output "private_dns_zone_ids" {
   description = "Private DNS zone IDs keyed by zone name."
   value       = module.dns.private_zone_ids
@@ -144,6 +149,16 @@ output "admin_vm_private_ip" {
 output "admin_vm_public_ip" {
   description = "Admin VM public IP, or null."
   value       = module.admin.admin_vm_public_ip
+}
+
+output "admin_vm_bootstrap_enabled" {
+  description = "Whether the opt-in admin VM bootstrap and readiness check are configured."
+  value       = module.admin.admin_vm_bootstrap_enabled
+}
+
+output "admin_vm_dns_toolkit_enabled" {
+  description = "Whether the local Azure DNS/Caddy toolkit is installed on the admin VM."
+  value       = module.admin.admin_vm_dns_toolkit_enabled
 }
 
 output "azure_bastion_fqdn" {

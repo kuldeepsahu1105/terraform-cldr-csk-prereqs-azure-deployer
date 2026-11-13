@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if git ls-files \
-  | grep -E '(^|/)(terraform\.tfstate($|\.)|terraform\.tfvars($|\.)|.*-csk-prereqs\.json$|.*-cost-assumptions\.txt$|.*-azure-credentials\.json$)' \
+  | grep -E '(^|/)(terraform\.tfstate($|\.)|terraform\.tfvars($|\.)|.*-csk-prereqs\.json$|.*-cost-assumptions\.txt$|.*-cost-report-v1\.(json|txt|csv)$|.*-azure-credentials\.json$|cost-inputs/)' \
   | grep -vE '(^|/)terraform\.tfvars\.sample$' >/dev/null; then
   echo "Tracked state, secret tfvars, or generated artifact detected." >&2
   exit 1

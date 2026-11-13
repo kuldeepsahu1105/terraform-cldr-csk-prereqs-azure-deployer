@@ -224,6 +224,80 @@ run "explicit_name_overrides_are_preserved" {
   }
 }
 
+run "file_share_resource_group_is_null_when_disabled" {
+  command = plan
+
+  variables {
+    prefix            = "test"
+    create_file_share = true
+  }
+
+  assert {
+    condition = (
+      output.storage_file_share_resource_group_name == null &&
+      local.prerequisites.storage.file_share_resource_group_name == null
+    )
+    error_message = "The file share resource group must be null when no storage account and share are created."
+  }
+}
+
+run "file_share_resource_group_is_null_when_only_storage_is_enabled" {
+  command = plan
+
+  variables {
+    prefix                 = "test"
+    create_storage_account = true
+  }
+
+  assert {
+    condition = (
+      output.storage_file_share_resource_group_name == null &&
+      local.prerequisites.storage.file_share_resource_group_name == null
+    )
+    error_message = "The file share resource group must be null when the share is disabled."
+  }
+}
+
+run "file_share_resource_group_uses_created_group" {
+  command = plan
+
+  variables {
+    prefix                 = "test"
+    create_storage_account = true
+    create_file_share      = true
+    file_share_name        = "custom-share"
+  }
+
+  assert {
+    condition = (
+      output.storage_file_share_name == "custom-share" &&
+      output.storage_file_share_resource_group_name == "test-csk-prereqs-rg" &&
+      local.prerequisites.storage.file_share_resource_group_name == "test-csk-prereqs-rg"
+    )
+    error_message = "The file share handoff must include its created storage account's resource group."
+  }
+}
+
+run "file_share_resource_group_uses_existing_group" {
+  command = plan
+
+  variables {
+    prefix                 = "test"
+    create_resource_group  = false
+    resource_group_name    = "shared-rg"
+    create_storage_account = true
+    create_file_share      = true
+  }
+
+  assert {
+    condition = (
+      output.storage_file_share_resource_group_name == "shared-rg" &&
+      local.prerequisites.storage.file_share_resource_group_name == "shared-rg"
+    )
+    error_message = "The file share handoff must preserve the reused resource group name."
+  }
+}
+
 run "invalid_prefix_is_rejected" {
   command = plan
 
@@ -249,6 +323,87 @@ run "graph_propagation_delay_can_be_overridden" {
     condition     = output.workload_identity_graph_propagation_delay == "1m"
     error_message = "Graph propagation delay override must be preserved."
   }
+}
+
+run "admin_vm_bootstrap_is_opt_in" {
+  command = plan
+
+  variables {
+    prefix = "test"
+  }
+
+  assert {
+    condition     = !output.admin_vm_bootstrap_enabled
+    error_message = "Admin VM bootstrap must remain disabled by default."
+  }
+}
+
+run "admin_vm_bootstrap_can_be_enabled" {
+  command = plan
+
+  variables {
+    prefix               = "test"
+    create_admin_vm      = true
+    bootstrap_admin_vm   = true
+    admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXvYtHqlCP+JZDOm4XYxCso0lz8V1cShlNnmzLVF6qA test"
+  }
+
+  assert {
+    condition     = output.admin_vm_bootstrap_enabled
+    error_message = "The opt-in admin VM bootstrap must be reflected in outputs."
+  }
+}
+
+run "admin_vm_bootstrap_requires_admin_vm" {
+  command = plan
+
+  variables {
+    prefix             = "test"
+    bootstrap_admin_vm = true
+  }
+
+  expect_failures = [var.bootstrap_admin_vm]
+}
+
+run "admin_vm_dns_toolkit_is_opt_in" {
+  command = plan
+
+  variables {
+    prefix = "test"
+  }
+
+  assert {
+    condition     = !output.admin_vm_dns_toolkit_enabled
+    error_message = "The Azure DNS toolkit must remain disabled by default."
+  }
+}
+
+run "admin_vm_dns_toolkit_is_bundled_with_bootstrap" {
+  command = plan
+
+  variables {
+    prefix                       = "test"
+    create_admin_vm              = true
+    bootstrap_admin_vm           = true
+    install_admin_vm_dns_toolkit = true
+    admin_ssh_public_key         = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXvYtHqlCP+JZDOm4XYxCso0lz8V1cShlNnmzLVF6qA test"
+  }
+
+  assert {
+    condition     = output.admin_vm_dns_toolkit_enabled
+    error_message = "The opt-in Azure DNS toolkit must be enabled on the admin VM."
+  }
+}
+
+run "admin_vm_dns_toolkit_requires_bootstrap" {
+  command = plan
+
+  variables {
+    prefix                       = "test"
+    install_admin_vm_dns_toolkit = true
+  }
+
+  expect_failures = [var.install_admin_vm_dns_toolkit]
 }
 
 run "additional_application_owners_are_deduplicated" {

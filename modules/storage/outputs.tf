@@ -14,6 +14,10 @@ output "file_share_name" {
   value = var.create_storage_account && var.create_file_share ? azurerm_storage_share.this[0].name : null
 }
 
+output "file_share_resource_group_name" {
+  value = var.create_storage_account && var.create_file_share ? azurerm_storage_account.this[0].resource_group_name : null
+}
+
 output "resource_names" {
   value = {
     storage_account = local.account_name

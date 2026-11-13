@@ -1,4 +1,11 @@
-.PHONY: fmt fmt-check init validate dashboard-test test check docs
+.PHONY: fmt fmt-check init validate dashboard-test bootstrap-test dns-test test check docs cost-report test-cost-report
+
+PYTHON ?= python3
+PREFIX ?=
+INVENTORY ?=
+PRICES ?=
+COST_CONFIG ?=
+BILLING ?=
 
 fmt:
 	terraform fmt -recursive
@@ -15,7 +22,13 @@ validate:
 dashboard-test:
 	python3 dashboards/grafana/validate.py
 
-test: dashboard-test
+bootstrap-test:
+	python3 tests/test_admin_vm_bootstrap.py
+
+dns-test:
+	bash tests/ccf-dns-azure.sh
+
+test: dashboard-test bootstrap-test dns-test test-cost-report
 	terraform test
 
 check: fmt-check validate test
@@ -23,3 +36,14 @@ check: fmt-check validate test
 
 docs:
 	terraform-docs markdown table .
+
+cost-report:
+	@test -n "$(PREFIX)" && test -n "$(INVENTORY)" && test -n "$(PRICES)" && test -n "$(COST_CONFIG)" || \
+		{ echo "Required: PREFIX, INVENTORY, PRICES, COST_CONFIG (see docs/cost-report.md)" >&2; exit 2; }
+	@case "$(PREFIX)" in *[!a-zA-Z0-9_-]*|.|..) echo "Invalid artifact PREFIX" >&2; exit 2;; esac
+	@$(PYTHON) scripts/cost_report.py --inventory "$(INVENTORY)" --prices "$(PRICES)" \
+		--config "$(COST_CONFIG)" $(if $(BILLING),--billing "$(BILLING)",) \
+		--output "$(PREFIX)-cost-report-v1"
+
+test-cost-report:
+	@$(PYTHON) -m unittest discover -s tests -p 'test_cost_report.py' -v

@@ -2,7 +2,7 @@
 
 Production-oriented Terraform for the Microsoft Azure infrastructure needed before deploying Cloudera CSK, self-managed CCF, and AWC. It is the Azure peer to the AWS prerequisites deployer, using Azure-native networking, identity, DNS, storage, and administration resources.
 
-The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, subscription-scoped `Owner` and `Storage Blob Data Contributor` assignments, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM, storage, DNS, and hosted CCF registration remain opt-in.
+The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, subscription-scoped `Owner` and `Storage Blob Data Contributor` assignments, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM and its CSK tool bootstrap, storage, DNS, and hosted CCF registration remain opt-in.
 
 ## Quick start
 
@@ -141,6 +141,8 @@ One validated lowercase `prefix` drives all default names and the `Prefix`/`Depl
 
 Private DNS link names use `<prefix>-<zone-hash>-link`; public/private DNS zone names are explicit because they are externally delegated names. The `resource_names` output reports the effective names for created resources and artifacts.
 
+When an Azure Files share is created, `storage_file_share_resource_group_name` and the prerequisites JSON's `storage.file_share_resource_group_name` identify its storage account's resource group. Both are null when no share is created.
+
 ## Azure credentials and RBAC
 
 ### Azure CLI workflow (default)
@@ -245,11 +247,28 @@ Generated files:
 - `<prefix>-cost-assumptions.txt`: enabled cost drivers and assumptions, not a price quote
 - `<prefix>-azure-credentials.json`: default sensitive credential handoff, mode `0600`; disable all three workload credential switches to opt out
 
+For an offline, evidence-based Azure Retail Prices and Cost Management report,
+see [cost reporting](docs/cost-report.md). It is separate from the assumptions
+artifact and does not create resources.
+
 See [the full reference](docs/README-full-reference.md) for feature dependencies, module layout, security decisions, and operating guidance.
+
+Set `bootstrap_admin_vm = true` together with `create_admin_vm = true` to install Azure CLI, Docker, Podman, the pinned CSK toolchain, and Caddy on Ubuntu. Terraform waits for cloud-init and checks the installed tools through the Azure VM Custom Script extension; no SSH connection or deployment credential is required. Bootstrap logs remain at `/var/log/csk-admin-vm-bootstrap.log`, and interactive shells activate `/opt/csk-venv`. The VM's system-assigned identity is available for a later `az login --identity` after you grant it the required Azure roles.
+
+Set `install_admin_vm_dns_toolkit = true` with the bootstrap flag to also install the repository's Azure DNS/Caddy scripts and README under `/opt/csk-dns-toolkit`. The exact checked-out files are embedded in Azure custom data; the VM does not clone a repository or download toolkit scripts from unpinned URLs. Terraform includes the optional toolkit in its custom-data size validation.
 
 ## Grafana dashboards
 
 The portable [Cloudera platform overview dashboard](dashboards/grafana/README.md) covers Kubernetes health, alerts, and CPU and memory usage.
+
+## Azure DNS and Caddy toolkit
+
+The optional [Azure CCF/AWC DNS and Caddy scripts](scripts/ccf-dns/README.md)
+provide dry-run-first public/private A-record synchronization, AWS-parity CCF
+and AWC hostname inventories, and validated Caddy snippet generation. Operators
+explicitly provide endpoint addresses and zone/resource-group names; the
+scripts perform no endpoint or zone discovery and do not manage Terraform-owned
+records.
 
 ## Development
 

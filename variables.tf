@@ -286,6 +286,28 @@ variable "create_admin_vm" {
   default     = false
 }
 
+variable "bootstrap_admin_vm" {
+  type        = bool
+  description = "Install CSK administration prerequisites on the admin VM and wait for bootstrap readiness."
+  default     = false
+
+  validation {
+    condition     = !var.bootstrap_admin_vm || var.create_admin_vm
+    error_message = "bootstrap_admin_vm requires create_admin_vm = true."
+  }
+}
+
+variable "install_admin_vm_dns_toolkit" {
+  type        = bool
+  description = "Install the local Azure DNS/Caddy toolkit on the bootstrapped admin VM."
+  default     = false
+
+  validation {
+    condition     = !var.install_admin_vm_dns_toolkit || var.bootstrap_admin_vm
+    error_message = "install_admin_vm_dns_toolkit requires bootstrap_admin_vm = true."
+  }
+}
+
 variable "admin_vm_subnet_key" {
   type        = string
   description = "Key from private_subnets or public_subnets used for the admin VM."

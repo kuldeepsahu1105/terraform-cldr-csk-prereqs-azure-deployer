@@ -118,11 +118,13 @@ disabled. All names below are root Terraform parameters unless shown as map fiel
 | Reuse resource group | `create_resource_group = false` requires `resource_group_name`. Confirm read/access permissions and its region. |
 | Reuse VNet/subnets | `create_vnet = false` requires `existing_vnet_name`; set `existing_vnet_resource_group_name` if different from the selected resource group. Supply complete subnet `existing_id` values in `private_subnets` / `public_subnets`, not abbreviated `/subscriptions/...` examples. Verify IDs belong to the intended VNet. Set `manage_subnet_nsg_associations = false` for centrally managed associations and leave `enable_nat_gateway = false` unless taking ownership of NAT associations. Reuse still creates NSGs; it does not import the existing network. |
 | Managed private egress | `enable_nat_gateway = true`; review `nat_gateway_idle_timeout_minutes` (4-120, default 10), regional zone support, and costs. It associates every configured private subnet, including reused IDs, without needing a public subnet. |
-| Private/Bastion administration | `create_azure_bastion = true` creates a new `AzureBastionSubnet` even in an existing VNet; verify no conflicting subnet and review `azure_bastion_subnet_cidr` (IPv4 `/26` or larger). For a VM also set `create_admin_vm = true`, valid `admin_vm_subnet_key`, and a complete `admin_ssh_public_key`; review `admin_vm_size` and `admin_username`. Keep `admin_vm_public_ip = false` for private access. Bastion alone does not create a VM or install tools. |
+| Private/Bastion administration | `create_azure_bastion = true` creates a new `AzureBastionSubnet` even in an existing VNet; verify no conflicting subnet and review `azure_bastion_subnet_cidr` (IPv4 `/26` or larger). For a VM also set `create_admin_vm = true`, valid `admin_vm_subnet_key`, and a complete `admin_ssh_public_key`; review `admin_vm_size` and `admin_username`. Keep `admin_vm_public_ip = false` for private access. Bastion alone does not create a VM. Set `bootstrap_admin_vm = true` to opt in to prerequisite installation and readiness checks. |
 | Direct public admin VM | In addition to VM inputs, set `admin_vm_public_ip = true`, nonempty restricted `admin_source_cidrs`, and a matching `public_subnets` entry selected by `admin_vm_subnet_key`. The sample has no public subnet. The generated SSH allow rule is on the public NSG only; a private subnet selection does not automatically receive that rule. Approve connectivity/NSGs explicitly, never use unrestricted SSH sources. |
-| Downstream storage | `create_storage_account = true`; optional `storage_account_name` must be globally unique, 3-24 lowercase alphanumeric characters. Review `create_blob_container` (default true), `blob_container_name`, `create_file_share` (default false), `file_share_name`, and `file_share_quota_gb` (1-102400). Set `storage_allowed_subnet_keys` to valid private subnet keys for a deny-by-default firewall and confirm `Microsoft.Storage` service endpoints on those subnets; empty means network access is allowed, not private-only. Private subnet map fields `service_endpoints` and `delegations` configure created subnets only; reused subnets must already meet requirements. This account is not the Terraform backend. |
+| Downstream storage | `create_storage_account = true`; optional `storage_account_name` must be globally unique, 3-24 lowercase alphanumeric characters. Review `create_blob_container` (default true), `blob_container_name`, `create_file_share` (default false), `file_share_name`, and `file_share_quota_gb` (1-102400). Azure Files is a child resource of the storage account and therefore uses its resource group; the generated prerequisites JSON and `storage_file_share_resource_group_name` output expose that group when the share is enabled. Set `storage_allowed_subnet_keys` to valid private subnet keys for a deny-by-default firewall and confirm `Microsoft.Storage` service endpoints on those subnets; empty means network access is allowed, not private-only. Private subnet map fields `service_endpoints` and `delegations` configure created subnets only; reused subnets must already meet requirements. This account is not the Terraform backend. |
 | Private DNS | `create_private_dns_zones = true` requires nonempty `private_dns_zone_names`; confirm ownership and names before creating VNet links. |
 | Public DNS and optional delegation | `create_public_dns_zone = true` requires `public_dns_zone_name`. If `create_parent_dns_delegation = true`, also supply existing `parent_dns_zone_name`, `parent_dns_resource_group_name`, and relative child `delegation_record_name`; confirm parent-zone write permission. No delegation occurs by default. |
+
+For a created file share, the `storage_file_share_resource_group_name` output and `storage.file_share_resource_group_name` in the prerequisites JSON identify the storage account's resource group, whether created or reused. They are null when no share is created.
 | Hosted CCF manual handoff | `enable_hosted_ccf_registration = true` requires HTTPS `ccf_base_url`, `ccf_domain`, `ccf_cloud_credential_name`, and both robot secrets exported as `TF_VAR_*`. Keep `create_workload_identity` and `create_workload_identity_secret` true: Azure client ID/secret come from that module, not from deployment credentials. `hosted_ccf_mode` defaults to `manual`. `contract` additionally requires verified `ccf_registration_path`, `ccf_registration_method`, and valid `ccf_registration_headers_json` / `ccf_registration_payload_json`; supply sensitive JSON through `TF_VAR_*` or a secret store, not tfvars. Neither mode makes a registration API call; contract transport is not implemented. |
 
 **Admin VM pitfall:** the copied sample renames the private subnet keys, so the
@@ -136,6 +138,50 @@ vi terraform.tfvars.dev
 Set `admin_vm_subnet_key = "workers-1"` alongside the VM flag and public key.
 Review `private_inbound_rules` for approved Bastion/private SSH access; the module
 does not automatically add private SSH rules.
+
+**Admin VM bootstrap:** `bootstrap_admin_vm` defaults to `false` to preserve the
+existing VM behavior and requires `create_admin_vm = true`. When enabled, Ubuntu
+cloud-init installs Azure CLI, Docker, Podman, Ansible Core and collections,
+OpenTofu, ORAS, Flux, kubectl, Helm, yq, clusterctl, kind, k9s, and Caddy. Tool
+versions match the AWS deployer's pinned baseline where applicable; Azure CLI,
+Helm, Flux, and k9s use their upstream package/install channels. The bootstrap
+does not log in or save credentials. After granting the VM's system-assigned
+identity the required roles, use `az login --identity`.
+
+The separate `install_admin_vm_dns_toolkit` switch also defaults to `false` and
+requires `bootstrap_admin_vm = true`. When enabled, Terraform embeds the
+checked-out `scripts/ccf-dns` toolkit into Azure custom data and installs every
+script and its README under `/opt/csk-dns-toolkit`; the VM makes no Git clone or
+unpinned download for these files. The toolkit uses the installed Azure CLI,
+`jq`, and Caddy. Read `/opt/csk-dns-toolkit/README.md` and invoke the scripts
+there, for example:
+
+```bash
+/opt/csk-dns-toolkit/sync-public-records.sh dns \
+  --resource-group dns-rg \
+  --zone-name ccf.example.com \
+  --prefix ccf \
+  --endpoint-ip 192.0.2.10 \
+  --dry-run
+```
+
+The bootstrap readiness extension checks that every installed DNS shell script
+is executable and passes `bash -n`. The VM custom-data size precondition
+includes the entire optional toolkit payload, so plans fail rather than
+submitting an oversized Azure custom-data value.
+
+The script writes persistent output to
+`/var/log/csk-admin-vm-bootstrap.log` and completion/failure markers under
+`/var/lib/csk-admin-bootstrap/`. The Azure Custom Script extension waits for
+cloud-init and verifies the marker and installed commands, so Terraform apply
+does not report successful bootstrap before readiness checks pass. This check
+uses the Azure VM Agent and does not require SSH. Interactive Bash sessions
+activate the shared `/opt/csk-venv`; the `csk` group allows the admin user to
+use and update it. To inspect after apply, connect through Azure Bastion or
+approved SSH and run `sudo less /var/log/csk-admin-vm-bootstrap.log`.
+Azure custom data is immutable after VM creation, so enabling or disabling
+bootstrap on an existing admin VM can force replacement; review the plan
+carefully and protect any data on that VM before applying.
 
 ### Optional remote state configuration
 
@@ -237,12 +283,14 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | NSGs | Create/associate | Set `manage_subnet_nsg_associations = false` for centrally managed existing subnets |
 | NAT Gateway | Off | Attaches to every configured private subnet |
 | Azure Bastion | Off | Creates `AzureBastionSubnet` from `azure_bastion_subnet_cidr` and a Standard public IP |
-| Admin VM | Off | Requires an OpenSSH public key and a valid configured subnet key |
+| Admin VM | Off | Requires an OpenSSH public key and a valid configured subnet key; opt-in `bootstrap_admin_vm` installs the toolchain and gates apply on cloud-init readiness |
 | Admin public IP | Off | Requires non-empty `admin_source_cidrs`; private/Bastion access is preferred |
 | Storage | Off | StorageV2, ZRS, TLS 1.2, no anonymous nested-item access |
 | Storage firewall | Open Azure network by default | Set `storage_allowed_subnet_keys` to switch default action to Deny and allow selected service-endpoint subnets |
 | Public DNS | Off | Optional NS delegation into an existing Azure DNS parent zone |
 | Private DNS | Off | Creates and links every named private zone to the selected VNet |
+| DNS record synchronization | Manual | `scripts/ccf-dns/` uses operator-supplied public/private IPs and exact zone/resource-group names; dry-run first and do not overlap Terraform record ownership |
+| Caddy reverse proxy | Manual | Generates CCF/AWC snippets with upstream TLS verification by default; live output validates before reload |
 | Workload identity | Create | Creates an Entra app/service principal and client secret; defaults to Owner plus Storage Blob Data Contributor at subscription scope |
 | Local Azure credential bundle | Write | Writes the generated workload secret to a mode-0600 gitignored file; set all three credential switches false to opt out |
 | Hosted CCF interface | Off | Validation/manual handoff only; no unverified HTTP request |
@@ -267,6 +315,11 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
 
 DNS zone and delegation names remain explicit because they represent externally governed namespaces. Existing resource IDs retain their existing names. Common tags include `Prefix=<prefix>` and `Deployment=<prefix>-csk-prereqs` in addition to owner, environment, workload, and Terraform management tags.
+
+The optional [Azure DNS and Caddy toolkit](../scripts/ccf-dns/README.md) syncs
+public and private A records only after explicit operator input. It does not
+discover or create endpoints, zones, or delegation. Review the toolkit's
+ownership, permission, and Caddy validation guidance before any write.
 
 ## Networking
 

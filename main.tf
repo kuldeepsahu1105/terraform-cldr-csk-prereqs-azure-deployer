@@ -56,18 +56,20 @@ module "network" {
 module "admin" {
   source = "./modules/admin"
 
-  prefix                 = var.prefix
-  location               = module.network.location
-  resource_group_name    = local.resource_group.name
-  create_azure_bastion   = var.create_azure_bastion
-  bastion_subnet_id      = module.network.azure_bastion_subnet_id
-  create_admin_vm        = var.create_admin_vm
-  admin_vm_subnet_id     = lookup(module.network.all_subnet_ids, var.admin_vm_subnet_key, "")
-  admin_vm_size          = var.admin_vm_size
-  admin_username         = var.admin_username
-  admin_ssh_public_key   = var.admin_ssh_public_key
-  create_admin_public_ip = var.admin_vm_public_ip
-  tags                   = local.common_tags
+  prefix                       = var.prefix
+  location                     = module.network.location
+  resource_group_name          = local.resource_group.name
+  create_azure_bastion         = var.create_azure_bastion
+  bastion_subnet_id            = module.network.azure_bastion_subnet_id
+  create_admin_vm              = var.create_admin_vm
+  bootstrap_admin_vm           = var.bootstrap_admin_vm
+  install_admin_vm_dns_toolkit = var.install_admin_vm_dns_toolkit
+  admin_vm_subnet_id           = lookup(module.network.all_subnet_ids, var.admin_vm_subnet_key, "")
+  admin_vm_size                = var.admin_vm_size
+  admin_username               = var.admin_username
+  admin_ssh_public_key         = var.admin_ssh_public_key
+  create_admin_public_ip       = var.admin_vm_public_ip
+  tags                         = local.common_tags
 }
 
 module "storage" {
