@@ -8,6 +8,13 @@
 
 set -Eeuo pipefail
 
+APT_OPTIONS=(
+  -o Acquire::Retries=2
+  -o Acquire::http::Timeout=30
+  -o Acquire::https::Timeout=30
+  -o DPkg::Lock::Timeout=300
+)
+
 LOG_FILE="/var/log/csk-admin-vm-bootstrap.log"
 STATE_DIR="/var/lib/csk-admin-bootstrap"
 install -d -m 0755 /var/log "$STATE_DIR"
@@ -30,9 +37,21 @@ CLUSTERCTL_VERSION="${clusterctl_version}"
 KIND_VERSION="${kind_version}"
 YQ_VERSION="${yq_version}"
 
+cat > /etc/apt/apt.conf.d/99csk-bootstrap-indexes <<'APT_INDEXES'
+Acquire::Languages "none";
+Acquire::IndexTargets::deb::DEP-11::DefaultEnabled "false";
+Acquire::IndexTargets::deb::DEP-11-icons-small::DefaultEnabled "false";
+Acquire::IndexTargets::deb::DEP-11-icons::DefaultEnabled "false";
+Acquire::IndexTargets::deb::DEP-11-icons-hidpi::DefaultEnabled "false";
+Acquire::IndexTargets::deb::DEP-11-icons-large::DefaultEnabled "false";
+Acquire::IndexTargets::deb::DEP-11-icons-large-hidpi::DefaultEnabled "false";
+Acquire::IndexTargets::deb::CNF::DefaultEnabled "false";
+APT_INDEXES
+
 log "=== Install system prerequisites ==="
-apt-get update
-apt-get install -y ca-certificates curl gnupg lsb-release unzip git jq python3-pip python3-venv
+apt-get "$${APT_OPTIONS[@]}" update -o APT::Update::Error-Mode=any
+apt-get "$${APT_OPTIONS[@]}" install -y --no-install-recommends ca-certificates curl gnupg lsb-release unzip git jq make python3-pip python3-venv
+make --version
 
 log "=== Install Docker ==="
 install -m 0755 -d /etc/apt/keyrings
@@ -40,14 +59,15 @@ curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/doc
 chmod a+r /etc/apt/keyrings/docker.asc
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
   > /etc/apt/sources.list.d/docker.list
-apt-get update
-apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+apt-get "$${APT_OPTIONS[@]}" update -o APT::Update::Error-Mode=any
+apt-get "$${APT_OPTIONS[@]}" install -y --no-install-recommends docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 systemctl enable --now docker
 docker --version
 
 log "=== Install Podman ==="
-apt-get install -y podman
+apt-get "$${APT_OPTIONS[@]}" install -y --no-install-recommends podman netavark aardvark-dns uidmap slirp4netns fuse-overlayfs passt
 podman --version
+pasta --version
 
 ADMIN_USER="$(printf '%s' '${admin_username_base64}' | base64 --decode)"
 if ! getent passwd "$ADMIN_USER" >/dev/null; then
@@ -70,9 +90,24 @@ curl -fsSL https://packages.microsoft.com/keys/microsoft.asc \
 chmod a+r /etc/apt/keyrings/microsoft.gpg
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ $(. /etc/os-release && echo "$VERSION_CODENAME") main" \
   > /etc/apt/sources.list.d/azure-cli.list
-apt-get update
-apt-get install -y azure-cli
+apt-get "$${APT_OPTIONS[@]}" update -o APT::Update::Error-Mode=any
+apt-get "$${APT_OPTIONS[@]}" install -y --no-install-recommends azure-cli
 az version
+
+log "=== Install AWS CLI v2 ==="
+case "$(dpkg --print-architecture)" in
+  amd64) AWSCLI_ARCH="x86_64" ;;
+  arm64) AWSCLI_ARCH="aarch64" ;;
+  *) log "Unsupported architecture for AWS CLI v2: $(dpkg --print-architecture)"; exit 1 ;;
+esac
+AWSCLI_TMP_DIR="$(mktemp -d)"
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 300 \
+  "https://awscli.amazonaws.com/awscli-exe-linux-$${AWSCLI_ARCH}.zip" \
+  -o "$${AWSCLI_TMP_DIR}/awscliv2.zip"
+unzip -q "$${AWSCLI_TMP_DIR}/awscliv2.zip" -d "$${AWSCLI_TMP_DIR}"
+"$${AWSCLI_TMP_DIR}/aws/install" --install-dir /usr/local/aws-cli --bin-dir /usr/local/bin --update
+rm -rf "$${AWSCLI_TMP_DIR}"
+aws --version
 
 log "=== Create shared Python virtual environment ==="
 VENV_DIR="/opt/csk-venv"
@@ -129,8 +164,8 @@ curl -fsSL "https://pkgs.k8s.io/core:/stable:/v$${KUBECTL_MINOR}/deb/Release.key
   | gpg --batch --yes --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
 echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v$${KUBECTL_MINOR}/deb/ /" \
   > /etc/apt/sources.list.d/kubernetes.list
-apt-get update
-apt-get install -y kubectl
+apt-get "$${APT_OPTIONS[@]}" update -o APT::Update::Error-Mode=any
+apt-get "$${APT_OPTIONS[@]}" install -y --no-install-recommends kubectl
 kubectl version --client
 
 log "=== Install Helm ==="
@@ -181,8 +216,8 @@ curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
   | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
   > /etc/apt/sources.list.d/caddy-stable.list
-apt-get update
-apt-get install -y caddy
+apt-get "$${APT_OPTIONS[@]}" update -o APT::Update::Error-Mode=any
+apt-get "$${APT_OPTIONS[@]}" install -y --no-install-recommends caddy
 install -m 0755 -d /etc/caddy/Caddyfile.d
 cat > /etc/caddy/Caddyfile <<'EOF'
 import /etc/caddy/Caddyfile.d/*.caddyfile

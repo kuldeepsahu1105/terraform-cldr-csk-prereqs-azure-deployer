@@ -45,9 +45,16 @@ def test_bootstrap_script_syntax_and_prerequisite_checks():
     subprocess.run(["bash", "-n"], input=script, text=True, check=True)
     for expected in (
         "https://packages.microsoft.com/repos/azure-cli/",
-        "apt-get install -y azure-cli",
+        'apt-get "${APT_OPTIONS[@]}" install -y --no-install-recommends azure-cli',
+        "https://awscli.amazonaws.com/awscli-exe-linux-${AWSCLI_ARCH}.zip",
+        "aws --version",
         "docker-ce-cli",
-        "apt-get install -y podman",
+        "apt-get \"${APT_OPTIONS[@]}\" install -y --no-install-recommends "
+        "podman netavark aardvark-dns uidmap slirp4netns fuse-overlayfs passt",
+        "pasta --version",
+        "make --version",
+        "Acquire::IndexTargets::deb::CNF::DefaultEnabled \"false\";",
+        "APT::Update::Error-Mode=any",
         "ansible-core==$ANSIBLE_CORE_VERSION",
         "tofu_${TOFU_VERSION}_linux_${TOFU_ARCH}.zip",
         "/var/log/csk-admin-vm-bootstrap.log",
@@ -56,7 +63,95 @@ def test_bootstrap_script_syntax_and_prerequisite_checks():
         "cat > /etc/profile.d/csk-venv.sh",
     ):
         assert expected in script
-    assert "aws --version" not in script
+    assert script.count("aws --version") == 1
+
+
+def test_make_is_installed_and_verified_before_bootstrap_continues():
+    script = rendered_script()
+    step = script.split('log "=== Install system prerequisites ==="\n', 1)[1].split(
+        'log "=== Install Docker ==="', 1
+    )[0]
+    apt_options = re.search(r"^APT_OPTIONS=\(\n.*?^\)", script, re.M | re.S).group()
+    command = f"""
+{apt_options}
+apt-get() {{
+  printf 'APT %s\\n' "$*" >> "$CALLS"
+  [[ "$*" != *install* ]] || return "${{APT_EXIT:-0}}"
+}}
+make() {{
+  printf 'MAKE %s\\n' "$*" >> "$CALLS"
+  return "${{MAKE_EXIT:-0}}"
+}}
+{step}
+"""
+
+    for apt_exit, make_exit, expected_exit in ((0, 0, 0), (42, 0, 42), (0, 7, 7)):
+        with tempfile.TemporaryDirectory() as directory:
+            calls = Path(directory) / "calls"
+            result = subprocess.run(
+                ["bash", "-eu", "-c", command],
+                env={
+                    **os.environ,
+                    "CALLS": str(calls),
+                    "APT_EXIT": str(apt_exit),
+                    "MAKE_EXIT": str(make_exit),
+                },
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            assert result.returncode == expected_exit, result.stderr
+            logged = calls.read_text().splitlines()
+            if apt_exit:
+                assert len(logged) == 2
+            else:
+                assert logged[-1] == "MAKE --version"
+                assert "make" in logged[1].split()
+
+
+def test_podman_bootstrap_installs_and_checks_rootless_networking_helper():
+    script = rendered_script()
+    step = script.split('log "=== Install Podman ==="\n', 1)[1].split(
+        '\nADMIN_USER=', 1
+    )[0]
+    apt_options = re.search(r"^APT_OPTIONS=\(\n.*?^\)", script, re.M | re.S).group()
+    command = f"""
+{apt_options}
+apt-get() {{
+  printf 'APT %s\\n' "$*" >> "$CALLS"
+  return "${{APT_EXIT:-0}}"
+}}
+podman() {{ printf 'PODMAN %s\\n' "$*" >> "$CALLS"; }}
+pasta() {{
+  printf 'PASTA %s\\n' "$*" >> "$CALLS"
+  return "${{PASTA_EXIT:-0}}"
+}}
+{step}
+"""
+
+    with tempfile.TemporaryDirectory() as directory:
+        calls = Path(directory) / "calls"
+        for apt_exit, pasta_exit, expected_exit in ((0, 0, 0), (42, 0, 42), (0, 7, 7)):
+            calls.write_text("")
+            result = subprocess.run(
+                ["bash", "-eu", "-c", command],
+                env={
+                    **os.environ,
+                    "CALLS": str(calls),
+                    "APT_EXIT": str(apt_exit),
+                    "PASTA_EXIT": str(pasta_exit),
+                },
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            assert result.returncode == expected_exit, result.stderr
+            logged = calls.read_text().splitlines()
+            assert "passt" in logged[0].split()
+            if expected_exit == 0:
+                assert logged[1:] == ["PODMAN --version", "PASTA --version"]
+            else:
+                assert len(logged) == 1 if apt_exit else logged[-1] == "PASTA --version"
 
 
 def test_interactive_shell_activates_shared_venv_without_overriding_existing():
@@ -155,16 +250,15 @@ fi
 
 def test_dns_toolkit_is_bundled_and_counts_toward_custom_data_limit():
     source_directory = ROOT / "scripts/ccf-dns"
-    source_files = sorted(path for path in source_directory.rglob("*") if path.is_file())
+    source_files = sorted(source_directory.glob("*.sh"))
     assert {path.name for path in source_files} == {
-        "README.md",
         "sync-awc-core.sh",
         "sync-awc-data-services.sh",
         "sync-azure-records.sh",
+        "sync-route53-records.sh",
         "sync-private-records.sh",
         "sync-public-records.sh",
     }
-
     install_commands = [
         'log "=== Install Azure DNS toolkit ==="',
         'DNS_TOOLKIT_DIR="/opt/csk-dns-toolkit"',
@@ -195,9 +289,8 @@ def test_dns_toolkit_is_bundled_and_counts_toward_custom_data_limit():
     script = rendered_script(dns_toolkit_install_script=dns_install_script)
     subprocess.run(["bash", "-n"], input=script, text=True, check=True)
     assert all(source.read_text() in dns_install_script for source in source_files)
-    assert "fileset(" in (ROOT / "modules/admin/main.tf").read_text()
-
     admin_module = (ROOT / "modules/admin/main.tf").read_text()
+    assert 'fileset(\n    local.admin_vm_dns_toolkit_source_directory,\n    "*.sh"' in admin_module
     packaging_block = admin_module.split("admin_vm_dns_toolkit_install_script =", 1)[1].split(
         "admin_vm_bootstrap_script =", 1
     )[0]
@@ -205,6 +298,7 @@ def test_dns_toolkit_is_bundled_and_counts_toward_custom_data_limit():
     assert "curl" not in packaging_block
     assert "wget" not in packaging_block
     assert "length(base64encode(local.admin_vm_bootstrap_script)) <= 65536" in admin_module
+    assert "aws --version >/dev/null" in admin_module
     assert len(base64.b64encode(script.encode())) <= 65536
 
 
@@ -233,6 +327,8 @@ def test_prompt_prefix_is_added_once():
 
 if __name__ == "__main__":
     test_bootstrap_script_syntax_and_prerequisite_checks()
+    test_make_is_installed_and_verified_before_bootstrap_continues()
+    test_podman_bootstrap_installs_and_checks_rootless_networking_helper()
     test_interactive_shell_activates_shared_venv_without_overriding_existing()
     test_configured_admin_user_is_used_when_uid_1000_is_reserved()
     test_dns_toolkit_is_bundled_and_counts_toward_custom_data_limit()

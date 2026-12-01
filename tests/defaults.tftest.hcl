@@ -406,6 +406,21 @@ run "admin_vm_dns_toolkit_requires_bootstrap" {
   expect_failures = [var.install_admin_vm_dns_toolkit]
 }
 
+run "dns_zone_scopes_must_match_subscription" {
+  command = plan
+
+  variables {
+    prefix = "test"
+    dns_public_zone_resource_ids = [
+      "/subscriptions/22222222-2222-2222-2222-222222222222/resourceGroups/dns-rg/providers/Microsoft.Network/dnsZones/example.com"
+    ]
+  }
+
+  expect_failures = [
+    azurerm_role_definition.dns_public_a_record_operator["public"]
+  ]
+}
+
 run "additional_application_owners_are_deduplicated" {
   command = plan
 

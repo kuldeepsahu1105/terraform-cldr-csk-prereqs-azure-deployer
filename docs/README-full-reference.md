@@ -141,20 +141,38 @@ does not automatically add private SSH rules.
 
 **Admin VM bootstrap:** `bootstrap_admin_vm` defaults to `false` to preserve the
 existing VM behavior and requires `create_admin_vm = true`. When enabled, Ubuntu
-cloud-init installs Azure CLI, Docker, Podman, Ansible Core and collections,
-OpenTofu, ORAS, Flux, kubectl, Helm, yq, clusterctl, kind, k9s, and Caddy. Tool
-versions match the AWS deployer's pinned baseline where applicable; Azure CLI,
-Helm, Flux, and k9s use their upstream package/install channels. The bootstrap
-does not log in or save credentials. After granting the VM's system-assigned
-identity the required roles, use `az login --identity`.
+cloud-init installs Azure CLI, AWS CLI v2, Docker, Podman and its explicit
+`passt` package (`pasta` for rootless networking), `make`, Ansible Core and collections,
+OpenTofu, ORAS, Flux, kubectl, Helm, yq, clusterctl, kind, k9s, and Caddy. APT
+uses retries and bounded timeouts, disables optional language/AppStream/
+command-not-found indexes, and omits package recommendations; it does not
+rewrite Azure's Ubuntu mirrors or weaken package-signature checks. The bootstrap
+verifies `make --version` and `pasta --version` before continuing, so missing
+or failing prerequisites stop cloud-init. Tool versions match the AWS
+deployer's pinned baseline where applicable; Azure CLI, Helm, Flux, and k9s use
+their upstream package/install channels. The bootstrap does not log in or save
+credentials. After granting the VM's system-assigned identity the required
+roles, use `az login --identity`.
+
+When Azure DNS zones are created here, the root module defines separate
+subscription-assignable public/private A-record roles and assigns them at each
+zone scope to the workload service principal and admin VM managed identity.
+The roles include zone read and A-record read/write only: they cannot delete
+zones, delete record sets, or modify other record types. For reused zones, add
+their full resource IDs with `dns_public_zone_resource_ids` and
+`dns_private_zone_resource_ids`; these IDs must belong to the active
+subscription. The deployer needs permission to create custom role definitions
+and role assignments. The workload identity still defaults to subscription
+`Owner`, so that baseline remains broader unless explicitly narrowed.
 
 The separate `install_admin_vm_dns_toolkit` switch also defaults to `false` and
 requires `bootstrap_admin_vm = true`. When enabled, Terraform embeds the
-checked-out `scripts/ccf-dns` toolkit into Azure custom data and installs every
-script and its README under `/opt/csk-dns-toolkit`; the VM makes no Git clone or
-unpinned download for these files. The toolkit uses the installed Azure CLI,
-`jq`, and Caddy. Read `/opt/csk-dns-toolkit/README.md` and invoke the scripts
-there, for example:
+checked-out `scripts/ccf-dns` shell scripts into Azure custom data and installs
+them under `/opt/csk-dns-toolkit`; the VM makes no Git clone or unpinned
+download for these files. This keeps the base64-encoded bootstrap below Azure's
+64 KiB custom-data limit. The toolkit uses the installed Azure CLI, AWS CLI v2,
+`jq`, and Caddy. Run a script with `--help`; the full guide is in
+`scripts/ccf-dns/README.md` in the repository. For example:
 
 ```bash
 /opt/csk-dns-toolkit/sync-public-records.sh dns \

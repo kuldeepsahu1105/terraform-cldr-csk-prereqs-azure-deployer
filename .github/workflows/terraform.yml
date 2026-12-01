@@ -29,6 +29,8 @@ jobs:
         run: python3 tests/test_admin_vm_bootstrap.py
       - name: Azure DNS and Caddy script tests
         run: bash tests/ccf-dns-azure.sh
+      - name: Route 53 DNS script tests
+        run: bash tests/ccf-dns-route53.sh
       - name: Azure cost report tests
         run: python3 -m unittest discover -s tests -p 'test_cost_report.py' -v
       - name: Repository safety checks

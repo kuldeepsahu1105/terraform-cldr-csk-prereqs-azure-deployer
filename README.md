@@ -4,6 +4,58 @@ Production-oriented Terraform for the Microsoft Azure infrastructure needed befo
 
 The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, subscription-scoped `Owner` and `Storage Blob Data Contributor` assignments, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM and its CSK tool bootstrap, storage, DNS, and hosted CCF registration remain opt-in.
 
+## Contents
+
+- [Architecture at a glance](#architecture-at-a-glance)
+- [Quick start](#quick-start)
+- [Deployment models](#deployment-models)
+- [Prefix-driven naming](#prefix-driven-naming)
+- [Azure credentials and RBAC](#azure-credentials-and-rbac)
+- [Default local credential bundle](#default-local-credential-bundle)
+- [Hosted/managed CCF registration](#hostedmanaged-ccf-registration)
+- [Outputs and artifacts](#outputs-and-artifacts)
+- [Grafana dashboards](#grafana-dashboards)
+- [Azure DNS and Caddy toolkit](#azure-dns-and-caddy-toolkit)
+- [Route 53 DNS access](#route-53-dns-access)
+- [Development](#development)
+
+## Architecture at a glance
+
+The diagram shows optional features as conditional handoffs, not a required
+deployment shape. Downstream CSK and CCF workloads are outside this repository.
+
+```mermaid
+flowchart LR
+    Operator["Operator / CI"] --> Terraform["Terraform root"]
+    Terraform --> ResourceGroup["Resource group<br/>create or reuse"]
+    Terraform --> Network["Network module"]
+    Terraform -.-> Admin["Optional admin VM and Azure Bastion"]
+    Terraform -.-> Storage["Optional StorageV2<br/>blob / Azure Files"]
+    Terraform -.-> DNS["Optional Azure DNS<br/>public/private zones"]
+    Terraform -.-> Identity["Default Entra workload identity<br/>and Azure RBAC"]
+    Terraform -.-> Registration["Optional hosted CCF handoff"]
+    Terraform -.-> Artifacts["Prerequisites JSON<br/>cost assumptions<br/>0600 credential bundle"]
+
+    subgraph Azure["Azure resource group"]
+        VNet["New or existing VNet"]
+        Private["Private subnets and NSG"]
+        Public["Optional public subnets"]
+        NAT["Optional NAT Gateway"]
+        Bastion["Optional Azure Bastion"]
+        VM["Optional Ubuntu admin VM"]
+        StorageAccount["Optional storage account"]
+        Entra["Application and service principal"]
+    end
+    Network --> VNet
+    VNet --> Private
+    VNet -.-> Public
+    Private -.-> NAT
+    Admin -.-> Bastion
+    Admin -.-> VM
+    Storage --> StorageAccount
+    Identity --> Entra
+```
+
 ## Quick start
 
 Prerequisites:
@@ -253,7 +305,7 @@ artifact and does not create resources.
 
 See [the full reference](docs/README-full-reference.md) for feature dependencies, module layout, security decisions, and operating guidance.
 
-Set `bootstrap_admin_vm = true` together with `create_admin_vm = true` to install Azure CLI, Docker, Podman, the pinned CSK toolchain, and Caddy on Ubuntu. Terraform waits for cloud-init and checks the installed tools through the Azure VM Custom Script extension; no SSH connection or deployment credential is required. Bootstrap logs remain at `/var/log/csk-admin-vm-bootstrap.log`, and interactive shells activate `/opt/csk-venv`. The VM's system-assigned identity is available for a later `az login --identity` after you grant it the required Azure roles.
+Set `bootstrap_admin_vm = true` together with `create_admin_vm = true` to install Azure CLI, AWS CLI v2, Docker, Podman with its `passt`/`pasta` rootless-networking helper, `make`, the pinned CSK toolchain, and Caddy on Ubuntu. APT retries transient downloads, skips optional package indexes/recommendations, and explicitly verifies `make` and `pasta` before continuing. Terraform waits for cloud-init and checks the installed tools through the Azure VM Custom Script extension; no SSH connection or cloud deployment credential is required. Bootstrap logs remain at `/var/log/csk-admin-vm-bootstrap.log`, and interactive shells activate `/opt/csk-venv`. The VM's system-assigned identity is available for a later `az login --identity` after you grant it the required Azure roles.
 
 Set `install_admin_vm_dns_toolkit = true` with the bootstrap flag to also install the repository's Azure DNS/Caddy scripts and README under `/opt/csk-dns-toolkit`. The exact checked-out files are embedded in Azure custom data; the VM does not clone a repository or download toolkit scripts from unpinned URLs. Terraform includes the optional toolkit in its custom-data size validation.
 
@@ -264,11 +316,30 @@ The portable [Cloudera platform overview dashboard](dashboards/grafana/README.md
 ## Azure DNS and Caddy toolkit
 
 The optional [Azure CCF/AWC DNS and Caddy scripts](scripts/ccf-dns/README.md)
-provide dry-run-first public/private A-record synchronization, AWS-parity CCF
-and AWC hostname inventories, and validated Caddy snippet generation. Operators
-explicitly provide endpoint addresses and zone/resource-group names; the
+provide dry-run-first public/private A-record synchronization, CCF and AWC
+hostname inventories, and validated Caddy snippet generation. Operators
+explicitly provide endpoint addresses and zone/resource-group names; the Azure
 scripts perform no endpoint or zone discovery and do not manage Terraform-owned
-records.
+records. The toolkit also includes a separate Route 53 A-record sync command
+for explicitly named AWS zones.
+
+## Route 53 DNS access
+
+The admin VM bootstrap installs AWS CLI v2. `scripts/ccf-dns/sync-route53-records.sh`
+can synchronize the same CCF A-record inventory in an AWS hosted zone. Pass the
+zone ID and domain explicitly; no zone discovery or DNS-zone provisioning is
+performed. AWS credentials are supplied at runtime through the AWS CLI
+credential chain and are never written to Terraform variables, state, VM user
+data, or the Azure credential bundle.
+
+For Azure zones, Terraform creates public/private custom RBAC roles limited to
+zone reads and A-record reads/writes. It assigns them at the individual zones
+created here and any additional zone resource IDs supplied through
+`dns_public_zone_resource_ids` / `dns_private_zone_resource_ids`, for both the
+workload identity and admin VM identity when those identities are enabled.
+Existing-zone scopes must be in the active Azure subscription. The workload
+identity's default subscription-scoped `Owner` grant is unchanged and remains
+broader than these DNS-specific roles.
 
 ## Development
 

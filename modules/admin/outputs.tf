@@ -14,6 +14,10 @@ output "admin_vm_dns_toolkit_enabled" {
   value = var.create_admin_vm && var.bootstrap_admin_vm && var.install_admin_vm_dns_toolkit
 }
 
+output "vm_identity_principal_id" {
+  value = var.create_admin_vm ? azurerm_linux_virtual_machine.admin[0].identity[0].principal_id : null
+}
+
 output "azure_bastion_fqdn" {
   value = var.create_azure_bastion ? azurerm_bastion_host.this[0].dns_name : null
 }

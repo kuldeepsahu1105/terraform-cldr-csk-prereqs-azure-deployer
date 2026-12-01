@@ -27,6 +27,7 @@ bootstrap-test:
 
 dns-test:
 	bash tests/ccf-dns-azure.sh
+	bash tests/ccf-dns-route53.sh
 
 test: dashboard-test bootstrap-test dns-test test-cost-report
 	terraform test

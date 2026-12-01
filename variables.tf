@@ -469,6 +469,34 @@ variable "public_dns_zone_name" {
   }
 }
 
+variable "dns_public_zone_resource_ids" {
+  type        = set(string)
+  description = "Additional existing public Azure DNS zone resource IDs where the workload identity and admin VM may manage A records."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for id in var.dns_public_zone_resource_ids :
+      can(regex("(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/dnsZones/[^/]+$", id))
+    ])
+    error_message = "dns_public_zone_resource_ids must contain full public Azure DNS zone resource IDs."
+  }
+}
+
+variable "dns_private_zone_resource_ids" {
+  type        = set(string)
+  description = "Additional existing private Azure DNS zone resource IDs where the workload identity and admin VM may manage A records."
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for id in var.dns_private_zone_resource_ids :
+      can(regex("(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/privateDnsZones/[^/]+$", id))
+    ])
+    error_message = "dns_private_zone_resource_ids must contain full private Azure DNS zone resource IDs."
+  }
+}
+
 variable "create_parent_dns_delegation" {
   type        = bool
   description = "Create an NS delegation record in an existing parent Azure DNS zone."
