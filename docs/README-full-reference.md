@@ -90,11 +90,12 @@ OIDC/federation requires platform/provider-specific setup; selecting
 - [ ] **Privileged default identity:** approve or override
   `create_workload_identity`, `create_workload_identity_secret`,
   `write_local_azure_credentials`, `workload_identity_role_names` (default
-  `["Owner", "Storage Blob Data Contributor"]`), and
+  `["Contributor", "Storage Blob Data Contributor"]`), and
   `workload_identity_scope` (empty means the authenticated subscription).
-  Owner does not include Storage data-plane access; the blob role is required
-  for downstream block staging, commit, and listing. Confirm Azure RBAC and
-  separate Entra permissions.
+  Contributor is the CCF resource-management requirement and cannot assign
+  roles; the blob role is separate data-plane access for downstream block
+  staging, commit, and listing. Confirm Azure RBAC and separate Entra
+  permissions.
   Optional `workload_identity_display_name`,
   `workload_identity_additional_owner_object_ids`,
   `workload_identity_secret_display_name`,
@@ -121,10 +122,14 @@ disabled. All names below are root Terraform parameters unless shown as map fiel
 | Private/Bastion administration | `create_azure_bastion = true` creates a new `AzureBastionSubnet` even in an existing VNet; verify no conflicting subnet and review `azure_bastion_subnet_cidr` (IPv4 `/26` or larger). For a VM also set `create_admin_vm = true`, valid `admin_vm_subnet_key`, and a complete `admin_ssh_public_key`; review `admin_vm_size` and `admin_username`. Keep `admin_vm_public_ip = false` for private access. Bastion alone does not create a VM. Set `bootstrap_admin_vm = true` to opt in to prerequisite installation and readiness checks. |
 | Direct public admin VM | In addition to VM inputs, set `admin_vm_public_ip = true`, nonempty restricted `admin_source_cidrs`, and a matching `public_subnets` entry selected by `admin_vm_subnet_key`. The sample has no public subnet. The generated SSH allow rule is on the public NSG only; a private subnet selection does not automatically receive that rule. Approve connectivity/NSGs explicitly, never use unrestricted SSH sources. |
 | Downstream storage | `create_storage_account = true`; optional `storage_account_name` must be globally unique, 3-24 lowercase alphanumeric characters. Review `create_blob_container` (default true), `blob_container_name`, `create_file_share` (default false), `file_share_name`, and `file_share_quota_gb` (1-102400). Azure Files is a child resource of the storage account and therefore uses its resource group; the generated prerequisites JSON and `storage_file_share_resource_group_name` output expose that group when the share is enabled. Set `storage_allowed_subnet_keys` to valid private subnet keys for a deny-by-default firewall and confirm `Microsoft.Storage` service endpoints on those subnets; empty means network access is allowed, not private-only. Private subnet map fields `service_endpoints` and `delegations` configure created subnets only; reused subnets must already meet requirements. This account is not the Terraform backend. |
+| CCF shared filesystem | `create_nfs_file_share = true` creates a separate Premium `FileStorage` account (`Premium_LRS`), NFS Azure Files share, private endpoint targeting the `file` subresource, and private DNS integration in the VNet region. Review globally unique `nfs_storage_account_name`, `nfs_file_share_name`, `nfs_file_share_quota_gb` (100-102400), and `nfs_private_endpoint_subnet_key`. The existing SMB share above does not satisfy CCF's NFS requirement. If using `nfs_private_dns_zone_id`, the existing `privatelink.file.core.windows.net` zone must already be linked to the VNet. See the [CCF Azure prerequisites runbook](ccf-azure-prerequisites-runbook.md) for all three provisioning paths and network checks. |
 | Private DNS | `create_private_dns_zones = true` requires nonempty `private_dns_zone_names`; confirm ownership and names before creating VNet links. |
 | Public DNS and optional delegation | `create_public_dns_zone = true` requires `public_dns_zone_name`. If `create_parent_dns_delegation = true`, also supply existing `parent_dns_zone_name`, `parent_dns_resource_group_name`, and relative child `delegation_record_name`; confirm parent-zone write permission. No delegation occurs by default. |
 
 For a created file share, the `storage_file_share_resource_group_name` output and `storage.file_share_resource_group_name` in the prerequisites JSON identify the storage account's resource group, whether created or reused. They are null when no share is created.
+The NFS account, share, private endpoint, and DNS integration have separate
+outputs and prerequisites JSON fields. They are null when
+`create_nfs_file_share = false`.
 | Hosted CCF manual handoff | `enable_hosted_ccf_registration = true` requires HTTPS `ccf_base_url`, `ccf_domain`, `ccf_cloud_credential_name`, and both robot secrets exported as `TF_VAR_*`. Keep `create_workload_identity` and `create_workload_identity_secret` true: Azure client ID/secret come from that module, not from deployment credentials. `hosted_ccf_mode` defaults to `manual`. `contract` additionally requires verified `ccf_registration_path`, `ccf_registration_method`, and valid `ccf_registration_headers_json` / `ccf_registration_payload_json`; supply sensitive JSON through `TF_VAR_*` or a secret store, not tfvars. Neither mode makes a registration API call; contract transport is not implemented. |
 
 **Admin VM pitfall:** the copied sample renames the private subnet keys, so the
@@ -162,8 +167,8 @@ zones, delete record sets, or modify other record types. For reused zones, add
 their full resource IDs with `dns_public_zone_resource_ids` and
 `dns_private_zone_resource_ids`; these IDs must belong to the active
 subscription. The deployer needs permission to create custom role definitions
-and role assignments. The workload identity still defaults to subscription
-`Owner`, so that baseline remains broader unless explicitly narrowed.
+and role assignments. The workload identity defaults to subscription
+`Contributor` for CCF resource management; it cannot assign roles.
 
 The separate `install_admin_vm_dns_toolkit` switch also defaults to `false` and
 requires `bootstrap_admin_vm = true`. When enabled, Terraform embeds the
@@ -281,10 +286,11 @@ flowchart TB
   Network --> NAT["Optional NAT Gateway"]
   Admin --> Bastion["Optional Azure Bastion"]
   Admin --> VM["Optional Ubuntu admin VM"]
-  Storage --> SA["Optional StorageV2\nblob / Azure Files"]
+  Storage --> SA["Optional StorageV2\nblob / SMB Azure Files"]
+  Storage --> NFS["Optional Premium FileStorage\nNFS + private endpoint"]
   DNS --> Zones["Optional public/private zones\nand parent delegation"]
   Identity --> Entra["Default Entra app + SP\nand client secret"]
-  Identity --> RBAC["Default Owner RBAC\nsubscription scope"]
+  Identity --> RBAC["Default Contributor RBAC\nsubscription scope"]
   Root --> Artifacts["Non-secret prerequisites JSON\ncost assumptions\n0600 credential bundle"]
 ```
 
@@ -304,12 +310,13 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Admin VM | Off | Requires an OpenSSH public key and a valid configured subnet key; opt-in `bootstrap_admin_vm` installs the toolchain and gates apply on cloud-init readiness |
 | Admin public IP | Off | Requires non-empty `admin_source_cidrs`; private/Bastion access is preferred |
 | Storage | Off | StorageV2, ZRS, TLS 1.2, no anonymous nested-item access |
+| CCF shared filesystem | Off | Separate Premium FileStorage NFS share, private endpoint, and `privatelink.file.core.windows.net` DNS integration; required when CCF projects share a filesystem |
 | Storage firewall | Open Azure network by default | Set `storage_allowed_subnet_keys` to switch default action to Deny and allow selected service-endpoint subnets |
 | Public DNS | Off | Optional NS delegation into an existing Azure DNS parent zone |
 | Private DNS | Off | Creates and links every named private zone to the selected VNet |
 | DNS record synchronization | Manual | `scripts/ccf-dns/` uses operator-supplied public/private IPs and exact zone/resource-group names; dry-run first and do not overlap Terraform record ownership |
 | Caddy reverse proxy | Manual | Generates CCF/AWC snippets with upstream TLS verification by default; live output validates before reload |
-| Workload identity | Create | Creates an Entra app/service principal and client secret; defaults to Owner plus Storage Blob Data Contributor at subscription scope |
+| Workload identity | Create | Creates an Entra app/service principal and client secret; defaults to Contributor plus Storage Blob Data Contributor at subscription scope |
 | Local Azure credential bundle | Write | Writes the generated workload secret to a mode-0600 gitignored file; set all three credential switches false to opt out |
 | Hosted CCF interface | Off | Validation/manual handoff only; no unverified HTTP request |
 
@@ -367,6 +374,14 @@ The optional account is intended for downstream artifacts or shared data, not Te
 
 Storage access keys are not outputs. Use a separate, reviewed secret-delivery workflow if a downstream product contract requires them.
 
+The optional CCF shared filesystem is not the StorageV2/SMB share. It uses a
+dedicated Premium `FileStorage` account and NFS Azure Files share in the VNet's
+region, accessed through a private endpoint and private DNS. NFS requires
+`privatelink.file.core.windows.net` resolution and TCP 2049 reachability from
+the workload subnets. NAT does not provide a route to Cloudera's internal
+network; configure approved hub/VPN/route integration separately. See the
+[CCF Azure prerequisites runbook](ccf-azure-prerequisites-runbook.md).
+
 ## Identity and access
 
 There are two distinct identity concerns:
@@ -415,13 +430,13 @@ export TF_VAR_ccf_robot_secret_key
 
 The downstream workload client secret is generated by Terraform and requires no environment input.
 
-The product-guide baseline may specify subscription-level Owner for the deployment identity. That grants Azure resource management and access delegation, but it does not grant Microsoft Graph/Entra directory permission. Because the default creates an application, service principal, and password, the signed-in user or automation identity also needs an approved directory role or admin-consented Microsoft Graph application permission sufficient for those operations. Prefer the narrowest approved directory permission and resource-group Azure scope.
+CCF requires the downstream workload service principal to hold subscription-scope Contributor. The separate Terraform execution identity needs approved permissions to create Entra applications, service principals, and secrets, and to create subscription role assignments. Contributor alone cannot create role assignments; the provisioner needs Owner, User Access Administrator, Role Based Access Control Administrator, or equivalent custom permissions. These Azure RBAC permissions do not grant Microsoft Graph/Entra directory permissions. If PIM is enabled, activate the required subscription role before provisioning.
 
-The generated workload identity defaults to `workload_identity_role_names = ["Owner", "Storage Blob Data Contributor"]`. An empty `workload_identity_scope` resolves to `/subscriptions/<azure_subscription_id>`, matching the broad product-guide baseline. Owner can manage every resource and delegate access across the subscription, but Azure management-plane roles do not grant blob data access. Storage Blob Data Contributor adds the built-in blob `read`, `write`, and `delete` data actions, plus `add/action` and `move/action`. These cover `Put Block`, `Put Block List`, `Get Block List`, and container blob listing.
+The generated workload identity defaults to `workload_identity_role_names = ["Contributor", "Storage Blob Data Contributor"]`. An empty `workload_identity_scope` resolves to `/subscriptions/<azure_subscription_id>`, as required for CCF resource management. Contributor manages Azure resources but does not grant role-assignment permissions or blob data access. Storage Blob Data Contributor adds the built-in blob `read`, `write`, and `delete` data actions, plus `add/action` and `move/action`. These cover `Put Block`, `Put Block List`, `Get Block List`, and container blob listing.
 
 Azure block blobs do not expose an S3-style `ListBucketMultipartUploads` action or upload-ID resource. `List Blobs` with `include=uncommittedblobs` enumerates blob names that have staged blocks; `Get Block List` then returns committed, uncommitted, or all block IDs for a specific blob. Blocks are committed with `Put Block List`. Uncommitted blocks omitted from a commit, replaced by `Put Blob`, or inactive for a week are garbage collected rather than aborted through a distinct permission.
 
-The default subscription scope is not a least-privilege recommendation. Replace the role set and scope with product-verified controls wherever possible. A storage-only downstream identity can select only Storage Blob Data Contributor and set the shared `workload_identity_scope` to the target storage account or container; separately scoped management roles must be assigned outside this module. Other narrower resource roles may include Network Contributor, Storage Account Contributor, or DNS Zone Contributor, subject to the actual CCF contract. Set `workload_identity_role_names = []` to create the identity/secret without any Azure RBAC assignment.
+The subscription-scope Contributor assignment is the stated CCF requirement, not a least-privilege recommendation for arbitrary workloads. Use a narrower role set/scope only if verified with the actual product contract. A storage-only identity can select only Storage Blob Data Contributor and set the shared `workload_identity_scope` to the target storage account or container; separately scoped management roles must be assigned outside this module. Set `workload_identity_role_names = []` to create the identity/secret without any Azure RBAC assignment.
 
 `data.azuread_client_config.current.object_id` is always included in `azuread_application.this.owners`. Explicit ownership is necessary for reliable application management and deletion with `Application.ReadWrite.OwnedBy`; creation by a principal is not treated as a durable implicit ownership contract. `workload_identity_additional_owner_object_ids` supports team or break-glass owner object IDs, merged as a set so the authenticated deployer owner cannot be removed or duplicated. Entra application ownership is distinct from the workload service principal's Azure RBAC role assignments.
 
@@ -461,7 +476,7 @@ Terraform writes `<artifact_directory>/<prefix>-azure-credentials.json` using `l
     "client_secret_expires_at": "..."
   },
   "role_assignments": [
-    { "name": "Owner", "scope": "/subscriptions/..." }
+    { "name": "Contributor", "scope": "/subscriptions/..." }
   ],
   "hosted_ccf": {
     "base_url": "...",
@@ -542,6 +557,6 @@ Azure-native resource names differ from GCP, but the root surfaces the same sema
 
 ## CI and documentation
 
-The GitHub Actions workflow authenticates to no Azure subscription; it initializes providers with `-backend=false`, validates syntax/provider schemas, and uses mocked providers to test secretless Azure CLI inputs, service-principal selection, default Owner plus Storage Blob Data Contributor subscription scope, explicit empty roles, a narrower Contributor/resource-group override, and complete credential opt-out without creating credentials or writing a real bundle. Real plans belong in an environment-specific pipeline using OIDC or secret-manager-backed service-principal credentials.
+The GitHub Actions workflow authenticates to no Azure subscription; it initializes providers with `-backend=false`, validates syntax/provider schemas, and uses mocked providers to test secretless Azure CLI inputs, service-principal selection, default Contributor plus Storage Blob Data Contributor subscription scope, explicit empty roles, a narrower resource-group override, and complete credential opt-out without creating credentials or writing a real bundle. Real plans belong in an environment-specific pipeline using OIDC or secret-manager-backed service-principal credentials.
 
 `terraform-docs` markers are intentionally omitted from this prose reference. Run `terraform-docs .` for generated input/output tables or enable the configured pre-commit hook when a generated reference section is added.

@@ -172,16 +172,20 @@ variable "private_subnets" {
   }
 
   validation {
-    condition = length(var.private_subnets) > 0 && alltrue([
-      for key, subnet in var.private_subnets :
-      (length(subnet.address_prefixes) > 0) != (length(trimspace(subnet.existing_id)) > 0) &&
-      alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))]) &&
-      (
-        subnet.existing_id != "" ||
-        can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$", subnet.name != "" ? subnet.name : "${var.prefix}-${key}-snet"))
-      )
-    ])
-    error_message = "Each private subnet must set exactly one of address_prefixes or existing_id, and its explicit or prefix-derived name must be a valid Azure subnet name."
+    condition = (
+      length(var.private_subnets) + length(var.public_subnets) >= 2 &&
+      length(var.private_subnets) > 0 &&
+      alltrue([
+        for key, subnet in var.private_subnets :
+        (length(subnet.address_prefixes) > 0) != (length(trimspace(subnet.existing_id)) > 0) &&
+        alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))]) &&
+        (
+          subnet.existing_id != "" ||
+          can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$", subnet.name != "" ? subnet.name : "${var.prefix}-${key}-snet"))
+        )
+      ])
+    )
+    error_message = "At least two private/public subnets are required. Each private subnet must set exactly one of address_prefixes or existing_id, and its explicit or prefix-derived name must be a valid Azure subnet name."
   }
 }
 
@@ -424,6 +428,70 @@ variable "file_share_name" {
   }
 }
 
+variable "create_nfs_file_share" {
+  type        = bool
+  description = "Create a dedicated Premium FileStorage account with an NFS Azure Files share and private endpoint for CCF shared storage."
+  default     = false
+}
+
+variable "nfs_storage_account_name" {
+  type        = string
+  description = "Globally unique Premium FileStorage account name. Empty derives a name from prefix and subscription."
+  default     = ""
+
+  validation {
+    condition     = var.nfs_storage_account_name == "" || can(regex("^[a-z0-9]{3,24}$", var.nfs_storage_account_name))
+    error_message = "nfs_storage_account_name must be empty or 3-24 lowercase alphanumeric characters."
+  }
+}
+
+variable "nfs_file_share_name" {
+  type        = string
+  description = "NFS Azure Files share name. Empty derives <prefix>-ccf-data."
+  default     = ""
+
+  validation {
+    condition     = var.nfs_file_share_name == "" || can(regex("^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$", var.nfs_file_share_name))
+    error_message = "nfs_file_share_name must be empty or a valid 3-63 character lowercase Azure file share name."
+  }
+}
+
+variable "nfs_file_share_quota_gb" {
+  type        = number
+  description = "Provisioned capacity quota in GiB for the Premium NFS Azure Files share."
+  default     = 100
+
+  validation {
+    condition     = var.nfs_file_share_quota_gb >= 100 && var.nfs_file_share_quota_gb <= 102400
+    error_message = "nfs_file_share_quota_gb must be between 100 and 102400 GiB."
+  }
+}
+
+variable "nfs_private_endpoint_subnet_key" {
+  type        = string
+  description = "Private subnet key where the NFS storage private endpoint is created."
+  default     = "private-2"
+
+  validation {
+    condition     = !var.create_nfs_file_share || contains(keys(var.private_subnets), var.nfs_private_endpoint_subnet_key)
+    error_message = "nfs_private_endpoint_subnet_key must reference a configured private_subnets entry when create_nfs_file_share is true."
+  }
+}
+
+variable "nfs_private_dns_zone_id" {
+  type        = string
+  description = "Optional existing privatelink.file.core.windows.net zone ID. When set, the zone must already be linked to the VNet."
+  default     = ""
+
+  validation {
+    condition = var.nfs_private_dns_zone_id == "" || can(regex(
+      "(?i)^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft\\.Network/privateDnsZones/privatelink\\.file\\.core\\.windows\\.net$",
+      var.nfs_private_dns_zone_id
+    ))
+    error_message = "nfs_private_dns_zone_id must be empty or the resource ID of a privatelink.file.core.windows.net private DNS zone."
+  }
+}
+
 variable "storage_allowed_subnet_keys" {
   type        = list(string)
   description = "Private subnet keys allowed through the storage firewall. Empty permits Azure network access."
@@ -554,8 +622,8 @@ variable "workload_identity_additional_owner_object_ids" {
 
 variable "workload_identity_role_names" {
   type        = set(string)
-  description = "Azure built-in roles assigned to the workload service principal. Defaults to the product-guide Owner baseline plus Storage Blob Data Contributor for downstream blob data-plane operations; set [] for no assignment or use narrower approved roles."
-  default     = ["Owner", "Storage Blob Data Contributor"]
+  description = "Azure built-in roles assigned to the workload service principal. Defaults to Contributor for CCF resource management plus Storage Blob Data Contributor for downstream blob data-plane operations; set [] for no assignment or use narrower approved roles."
+  default     = ["Contributor", "Storage Blob Data Contributor"]
 }
 
 variable "workload_identity_scope" {

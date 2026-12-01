@@ -29,11 +29,16 @@ locals {
       nat_gateway_enabled = var.enable_nat_gateway
     }
     storage = {
-      account_id                     = module.storage.storage_account_id
-      blob_endpoint                  = module.storage.primary_blob_endpoint
-      container_name                 = module.storage.container_name
-      file_share_name                = module.storage.file_share_name
-      file_share_resource_group_name = module.storage.file_share_resource_group_name
+      account_id                         = module.storage.storage_account_id
+      blob_endpoint                      = module.storage.primary_blob_endpoint
+      container_name                     = module.storage.container_name
+      file_share_name                    = module.storage.file_share_name
+      file_share_resource_group_name     = module.storage.file_share_resource_group_name
+      nfs_account_id                     = module.storage.nfs_storage_account_id
+      nfs_file_share_name                = module.storage.nfs_file_share_name
+      nfs_file_share_resource_group_name = module.storage.nfs_file_share_resource_group_name
+      nfs_private_endpoint_id            = module.storage.nfs_private_endpoint_id
+      nfs_private_dns_zone_id            = module.storage.nfs_private_dns_zone_id
     }
     dns = {
       public_zone_id      = module.dns.public_zone_id
@@ -103,6 +108,7 @@ resource "local_file" "cost_report" {
   - Azure Bastion: ${var.create_azure_bastion ? "enabled (hourly plus data processing)" : "disabled"}
   - Admin VM: ${var.create_admin_vm ? "enabled (${var.admin_vm_size}, OS disk, and optional public IP)" : "disabled"}
   - Storage account: ${var.create_storage_account ? "enabled (capacity, operations, and egress vary by use)" : "disabled"}
+  - Premium NFS Azure Files: ${var.create_nfs_file_share ? "enabled (premium provisioned capacity, private endpoint, and DNS zone/link)" : "disabled"}
   - Public DNS zone: ${var.create_public_dns_zone ? "enabled (zone and query charges)" : "disabled"}
   - Private DNS zones: ${var.create_private_dns_zones ? "enabled (${length(var.private_dns_zone_names)} zones; zone and query charges)" : "disabled"}
 

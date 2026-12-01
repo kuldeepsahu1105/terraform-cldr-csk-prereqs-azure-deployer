@@ -41,13 +41,21 @@ create_public_dns_zone  = false
 create_private_dns_zones = false
 
 # Downstream identity and local credential bundle are enabled by default.
-# Product-guide baseline plus blob data-plane access at subscription scope.
+# Cloudera Cloud Factory requires Contributor; blob role supports artifact staging.
 # Storage Blob Data Contributor covers block staging, commit, and listing.
 # For least privilege, replace with approved roles/scope; set [] for no assignment.
 create_workload_identity        = true
-workload_identity_role_names    = ["Owner", "Storage Blob Data Contributor"]
+workload_identity_role_names    = ["Contributor", "Storage Blob Data Contributor"]
 workload_identity_scope         = ""
 create_workload_identity_secret = true
+
+# CCF shared project filesystem: dedicated Premium FileStorage + NFS + private endpoint.
+# Use a private-endpoint subnet key present in private_subnets (sample: workers-2).
+# Set nfs_storage_account_name only if you need to override the generated unique name.
+# create_nfs_file_share             = true
+# nfs_private_endpoint_subnet_key  = "workers-2"
+# nfs_file_share_quota_gb           = 100
+# nfs_private_dns_zone_id           = "/subscriptions/<subscription-id>/resourceGroups/<dns-rg>/providers/Microsoft.Network/privateDnsZones/privatelink.file.core.windows.net"
 # Authenticated AzureAD principal is always included; add team/break-glass owners:
 # workload_identity_additional_owner_object_ids = ["<entra-object-id>"]
 # Mitigates intermittent Microsoft Graph propagation/authorization 403s.

@@ -75,17 +75,29 @@ module "admin" {
 module "storage" {
   source = "./modules/storage"
 
-  prefix                 = var.prefix
-  location               = local.resource_group.location
-  resource_group_name    = local.resource_group.name
-  subscription_id        = local.effective_subscription_id
-  create_storage_account = var.create_storage_account
-  storage_account_name   = var.storage_account_name
-  create_blob_container  = var.create_blob_container
-  blob_container_name    = var.blob_container_name
-  create_file_share      = var.create_file_share
-  file_share_name        = var.file_share_name
-  file_share_quota_gb    = var.file_share_quota_gb
+  prefix                   = var.prefix
+  location                 = local.resource_group.location
+  resource_group_name      = local.resource_group.name
+  subscription_id          = local.effective_subscription_id
+  create_storage_account   = var.create_storage_account
+  storage_account_name     = var.storage_account_name
+  create_blob_container    = var.create_blob_container
+  blob_container_name      = var.blob_container_name
+  create_file_share        = var.create_file_share
+  file_share_name          = var.file_share_name
+  file_share_quota_gb      = var.file_share_quota_gb
+  create_nfs_file_share    = var.create_nfs_file_share
+  nfs_storage_account_name = var.nfs_storage_account_name
+  nfs_file_share_name      = var.nfs_file_share_name
+  nfs_file_share_quota_gb  = var.nfs_file_share_quota_gb
+  nfs_location             = module.network.location
+  nfs_private_endpoint_subnet_id = lookup(
+    module.network.private_subnet_ids,
+    var.nfs_private_endpoint_subnet_key,
+    "",
+  )
+  nfs_private_dns_zone_id = var.nfs_private_dns_zone_id
+  vnet_id                 = module.network.vnet_id
   allowed_subnet_ids = [
     for key in var.storage_allowed_subnet_keys : module.network.private_subnet_ids[key]
   ]

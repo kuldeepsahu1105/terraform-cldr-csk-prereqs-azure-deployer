@@ -82,12 +82,12 @@ run "credential_handoff_defaults_enabled" {
   assert {
     condition = (
       length(output.workload_identity_role_assignments) == 2 &&
-      output.workload_identity_role_assignments[0].name == "Owner" &&
+      output.workload_identity_role_assignments[0].name == "Contributor" &&
       output.workload_identity_role_assignments[0].scope == "/subscriptions/11111111-1111-1111-1111-111111111111" &&
       output.workload_identity_role_assignments[1].name == "Storage Blob Data Contributor" &&
       output.workload_identity_role_assignments[1].scope == "/subscriptions/11111111-1111-1111-1111-111111111111"
     )
-    error_message = "Default workload identity must receive Owner and Storage Blob Data Contributor at subscription scope."
+    error_message = "Default workload identity must receive Contributor and Storage Blob Data Contributor at subscription scope."
   }
 
   assert {
@@ -206,6 +206,9 @@ run "explicit_name_overrides_are_preserved" {
         name             = "custom-workers-snet"
         address_prefixes = ["10.42.10.0/24"]
       }
+      batch = {
+        address_prefixes = ["10.42.11.0/24"]
+      }
     }
   }
 
@@ -296,6 +299,38 @@ run "file_share_resource_group_uses_existing_group" {
     )
     error_message = "The file share handoff must preserve the reused resource group name."
   }
+}
+
+run "ccf_nfs_share_creates_private_storage_handoff" {
+  command = plan
+
+  variables {
+    prefix                = "test"
+    create_nfs_file_share = true
+  }
+
+  assert {
+    condition = (
+      output.storage_nfs_file_share_name == "test-ccf-data" &&
+      output.storage_nfs_file_share_resource_group_name == "test-csk-prereqs-rg" &&
+      output.resource_names.storage.nfs_storage_account == "testnfs38c6cbd2" &&
+      local.prerequisites.storage.nfs_file_share_name == "test-ccf-data" &&
+      local.prerequisites.storage.nfs_file_share_resource_group_name == "test-csk-prereqs-rg"
+    )
+    error_message = "The CCF NFS feature must create and report the dedicated private FileStorage share."
+  }
+}
+
+run "ccf_nfs_share_requires_a_private_endpoint_subnet" {
+  command = plan
+
+  variables {
+    prefix                          = "test"
+    create_nfs_file_share           = true
+    nfs_private_endpoint_subnet_key = "missing"
+  }
+
+  expect_failures = [var.nfs_private_endpoint_subnet_key]
 }
 
 run "invalid_prefix_is_rejected" {

@@ -73,6 +73,31 @@ output "storage_file_share_resource_group_name" {
   value       = module.storage.file_share_resource_group_name
 }
 
+output "storage_nfs_account_id" {
+  description = "Dedicated Premium FileStorage account ID for the NFS share, or null."
+  value       = module.storage.nfs_storage_account_id
+}
+
+output "storage_nfs_file_share_name" {
+  description = "Managed NFS Azure Files share name, or null."
+  value       = module.storage.nfs_file_share_name
+}
+
+output "storage_nfs_file_share_resource_group_name" {
+  description = "Resource group containing the dedicated NFS share, or null."
+  value       = module.storage.nfs_file_share_resource_group_name
+}
+
+output "storage_nfs_private_endpoint_id" {
+  description = "Private endpoint ID for the NFS storage account, or null."
+  value       = module.storage.nfs_private_endpoint_id
+}
+
+output "storage_nfs_private_dns_zone_id" {
+  description = "Private DNS zone ID used for the NFS storage endpoint, or null."
+  value       = module.storage.nfs_private_dns_zone_id
+}
+
 output "private_dns_zone_ids" {
   description = "Private DNS zone IDs keyed by zone name."
   value       = module.dns.private_zone_ids
