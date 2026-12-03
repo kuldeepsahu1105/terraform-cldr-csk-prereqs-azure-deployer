@@ -1,5 +1,5 @@
 locals {
-  requested_vnet_name     = var.vnet_name != "" ? var.vnet_name : "${var.prefix}-csk-vnet"
+  requested_vnet_name     = var.vnet_name != "" ? var.vnet_name : "${var.prefix}-awc-vnet"
   managed_private_subnets = { for key, subnet in var.private_subnets : key => subnet if subnet.existing_id == "" }
   managed_public_subnets  = { for key, subnet in var.public_subnets : key => subnet if subnet.existing_id == "" }
 }
@@ -31,7 +31,7 @@ locals {
 resource "azurerm_subnet" "private" {
   for_each = local.managed_private_subnets
 
-  name                 = each.value.name != "" ? each.value.name : "${var.prefix}-${each.key}-snet"
+  name                 = each.value.name != "" ? each.value.name : "${var.prefix}-awc-${each.key}-snet"
   resource_group_name  = local.vnet_resource_group_name
   virtual_network_name = local.vnet_name
   address_prefixes     = each.value.address_prefixes
@@ -54,7 +54,7 @@ resource "azurerm_subnet" "private" {
 resource "azurerm_subnet" "public" {
   for_each = local.managed_public_subnets
 
-  name                 = each.value.name != "" ? each.value.name : "${var.prefix}-${each.key}-snet"
+  name                 = each.value.name != "" ? each.value.name : "${var.prefix}-awc-${each.key}-snet"
   resource_group_name  = local.vnet_resource_group_name
   virtual_network_name = local.vnet_name
   address_prefixes     = each.value.address_prefixes
@@ -82,7 +82,7 @@ locals {
 }
 
 resource "azurerm_network_security_group" "private" {
-  name                = "${var.prefix}-csk-private-nsg"
+  name                = "${var.prefix}-awc-private-nsg"
   location            = local.network_location
   resource_group_name = var.resource_group_name
   tags                = var.tags
@@ -107,7 +107,7 @@ resource "azurerm_network_security_group" "private" {
 resource "azurerm_network_security_group" "public" {
   count = length(var.public_subnets) > 0 ? 1 : 0
 
-  name                = "${var.prefix}-csk-public-nsg"
+  name                = "${var.prefix}-awc-public-nsg"
   location            = local.network_location
   resource_group_name = var.resource_group_name
   tags                = var.tags
@@ -162,7 +162,7 @@ resource "azurerm_subnet_network_security_group_association" "public" {
 resource "azurerm_public_ip" "nat" {
   count = var.enable_nat_gateway ? 1 : 0
 
-  name                = "${var.prefix}-csk-nat-pip"
+  name                = "${var.prefix}-awc-nat-pip"
   location            = local.network_location
   resource_group_name = var.resource_group_name
   allocation_method   = "Static"
@@ -174,7 +174,7 @@ resource "azurerm_public_ip" "nat" {
 resource "azurerm_nat_gateway" "this" {
   count = var.enable_nat_gateway ? 1 : 0
 
-  name                    = "${var.prefix}-csk-nat"
+  name                    = "${var.prefix}-awc-nat"
   location                = local.network_location
   resource_group_name     = var.resource_group_name
   sku_name                = "Standard"

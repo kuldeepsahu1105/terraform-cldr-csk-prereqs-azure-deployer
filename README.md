@@ -2,9 +2,15 @@
 
 Production-oriented Terraform for the Microsoft Azure infrastructure needed before deploying Cloudera CSK, self-managed CCF, and AWC. It is the Azure peer to the AWS prerequisites deployer, using Azure-native networking, identity, DNS, storage, and administration resources.
 
-The default deployment includes a VNet with two private subnets and one public-facing subnet, NSGs, NAT Gateway, a public admin VM with bootstrap tools, blob storage, a Premium NFS Azure Files share with private endpoint, public/private DNS zones, and an Entra workload identity with subscription-scoped `Contributor` and `Storage Blob Data Contributor`. Azure Bastion and hosted CCF registration remain optional.
+The default deployment includes a VNet with two private subnets and one public-facing subnet, NSGs, NAT Gateway, a public admin VM with bootstrap tools, blob storage, a Premium NFS Azure Files share with private endpoint and private DNS integration, and an Entra workload identity with subscription-scoped `Contributor` and `Storage Blob Data Contributor`. Application public/private DNS zones, Azure Bastion and hosted CCF registration remain optional.
 
-**Before planning:** supply owned DNS names and review the default Cloudera VPN source CIDRs in `terraform.tfvars.dev`. Terraform generates a 4096-bit RSA SSH key unless you supply a public key. The default VM, public IPs, NAT Gateway, Premium NFS provisioned capacity, storage and DNS incur charges. Existing installations must review their plan carefully: updated defaults can create resources, change network associations, and alter exposure. Existing tfvars values override new defaults.
+**Before planning:** review the default Cloudera VPN source CIDRs in `terraform.tfvars.dev`. Terraform generates a 4096-bit RSA SSH key unless you supply a public key. The default VM, public IPs, NAT Gateway, Premium NFS provisioned capacity, storage and DNS incur charges. Existing installations must review their plan carefully: updated defaults can create resources, change network associations, and alter exposure. Existing tfvars values override new defaults.
+
+**Naming migration:** default resource group, VNet, subnet, NSG and NAT names
+now use `<prefix>-awc-*`. Changing names or subnet map keys in an existing
+deployment can replace resources, including the resource group and dependent
+infrastructure. Review the full plan and back up state and data before applying;
+do not apply an unexpected destroy/recreate plan.
 
 For an existing minimal deployment, preserve the old behavior explicitly before
 upgrading: set `public_subnets = {}`, `enable_nat_gateway = false`,
@@ -44,7 +50,7 @@ flowchart LR
     Terraform --> Admin["Admin VM<br/>optional Azure Bastion"]
     Terraform --> Storage["StorageV2<br/>blob / optional SMB Azure Files"]
     Terraform --> NFS["Premium FileStorage<br/>NFS share + private endpoint"]
-    Terraform --> DNS["Azure DNS<br/>public/private zones"]
+    Terraform -.-> DNS["Optional Azure DNS<br/>application zones"]
     Terraform -.-> Identity["Default Entra workload identity<br/>and Azure RBAC"]
     Terraform -.-> Registration["Optional hosted CCF handoff"]
     Terraform -.-> Artifacts["Prerequisites JSON<br/>cost assumptions<br/>0600 credential bundle"]
@@ -77,7 +83,7 @@ Prerequisites:
 - Azure CLI with an authenticated account (`az login`)
 - An active Azure subscription
 - The signed-in user must have sufficient Azure RBAC and Microsoft Graph/Entra permission to create the default resources, application, service principal, password, and role assignment
-- DNS zone names you own and reviewed admin source CIDRs; DNS custom roles also require role-definition and role-assignment permissions
+- Reviewed admin source CIDRs; optional application DNS zones require owned names and DNS custom-role and role-assignment permissions
 
 Default interactive authentication requires no deployment app ID or secret:
 
@@ -211,9 +217,9 @@ One validated lowercase `prefix` drives all default names and the `Prefix`/`Depl
 
 | Surface | Default pattern |
 |---|---|
-| Resource group / VNet | `<prefix>-csk-prereqs-rg` / `<prefix>-csk-vnet` |
-| Subnets / NSGs | `<prefix>-<map-key>-snet`, `<prefix>-csk-{private,public}-nsg` |
-| NAT / public IP | `<prefix>-csk-nat`, `<prefix>-csk-nat-pip` |
+| Resource group / VNet | `<prefix>-awc-rg` / `<prefix>-awc-vnet` |
+| Subnets / NSGs | `<prefix>-awc-<map-key>-snet`, `<prefix>-awc-{private,public}-nsg` |
+| NAT / public IP | `<prefix>-awc-nat`, `<prefix>-awc-nat-pip` |
 | Bastion / admin VM | `<prefix>-bastion`, `<prefix>-admin-vm` and matching prefixed NIC/public IP |
 | Storage account | normalized `<prefix><subscription-hash>` (3-24 lowercase alphanumeric) |
 | Container / file share | `<prefix>-ccf-artifacts`, `<prefix>-ccf-data` |

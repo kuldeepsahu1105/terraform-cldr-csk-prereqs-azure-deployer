@@ -23,10 +23,8 @@ mock_provider "time" {}
 mock_provider "tls" {}
 
 variables {
-  admin_ssh_public_key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXvYtHqlCP+JZDOm4XYxCso0lz8V1cShlNnmzLVF6qA test"
-  admin_source_cidrs     = ["192.0.2.1/32"]
-  public_dns_zone_name   = "test.example.com"
-  private_dns_zone_names = ["test.example.com"]
+  admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXvYtHqlCP+JZDOm4XYxCso0lz8V1cShlNnmzLVF6qA test"
+  admin_source_cidrs   = ["192.0.2.1/32"]
 }
 
 run "azure_cli_auth_requires_no_app_credentials" {
@@ -54,12 +52,14 @@ run "azure_cli_auth_requires_no_app_credentials" {
       length(output.private_subnet_ids) == 2 &&
       length(output.public_subnet_ids) == 1 &&
       output.nat_gateway_enabled &&
-      output.resource_names.network.public_nsg == "test-csk-public-nsg" &&
-      output.resource_names.network.nat_gateway == "test-csk-nat" &&
+      output.resource_names.network.public_nsg == "test-awc-public-nsg" &&
+      output.resource_names.network.nat_gateway == "test-awc-nat" &&
       output.storage_container_name == "test-ccf-artifacts" &&
       output.storage_nfs_file_share_name == "test-ccf-data" &&
       output.admin_vm_bootstrap_enabled &&
-      output.admin_vm_dns_toolkit_enabled
+      output.admin_vm_dns_toolkit_enabled &&
+      output.public_dns_zone_id == null &&
+      length(output.private_dns_zone_ids) == 0
     )
     error_message = "The default deployment must include public/private networking, NAT, blob and NFS storage, and a bootstrapped admin VM."
   }
@@ -86,11 +86,13 @@ run "full_defaults_require_operator_inputs" {
   command = plan
 
   variables {
-    prefix                 = "test"
-    admin_ssh_public_key   = ""
-    admin_source_cidrs     = []
-    public_dns_zone_name   = ""
-    private_dns_zone_names = []
+    prefix                   = "test"
+    admin_ssh_public_key     = ""
+    admin_source_cidrs       = []
+    public_dns_zone_name     = ""
+    private_dns_zone_names   = []
+    create_public_dns_zone   = true
+    create_private_dns_zones = true
   }
 
   expect_failures = [
@@ -98,6 +100,23 @@ run "full_defaults_require_operator_inputs" {
     var.public_dns_zone_name,
     var.create_private_dns_zones,
   ]
+}
+
+run "application_dns_can_be_enabled" {
+  command = plan
+
+  variables {
+    prefix                   = "test"
+    create_public_dns_zone   = true
+    public_dns_zone_name     = "test.example.com"
+    create_private_dns_zones = true
+    private_dns_zone_names   = ["test.example.com"]
+  }
+
+  assert {
+    condition     = contains(keys(output.private_dns_zone_ids), "test.example.com")
+    error_message = "Explicitly enabled application DNS must create the requested private zone."
+  }
 }
 
 run "admin_key_is_generated_by_default" {
@@ -209,11 +228,11 @@ run "credential_handoff_defaults_enabled" {
 
   assert {
     condition = (
-      output.resource_names.resource_group == "test-csk-prereqs-rg" &&
-      output.resource_names.network.vnet == "test-csk-vnet" &&
-      output.resource_names.network.private_subnets["private-1"] == "test-private-1-snet" &&
-      output.resource_names.network.private_subnets["private-2"] == "test-private-2-snet" &&
-      output.resource_names.network.private_nsg == "test-csk-private-nsg" &&
+      output.resource_names.resource_group == "test-awc-rg" &&
+      output.resource_names.network.vnet == "test-awc-vnet" &&
+      output.resource_names.network.private_subnets["private-1"] == "test-awc-private-1-snet" &&
+      output.resource_names.network.private_subnets["private-2"] == "test-awc-private-2-snet" &&
+      output.resource_names.network.private_nsg == "test-awc-private-nsg" &&
       output.resource_names.storage.storage_account == "test38c6cbd2" &&
       output.resource_names.storage.blob_container == "test-ccf-artifacts" &&
       output.resource_names.storage.file_share == "test-ccf-data" &&
@@ -393,8 +412,8 @@ run "file_share_resource_group_uses_created_group" {
   assert {
     condition = (
       output.storage_file_share_name == "custom-share" &&
-      output.storage_file_share_resource_group_name == "test-csk-prereqs-rg" &&
-      local.prerequisites.storage.file_share_resource_group_name == "test-csk-prereqs-rg"
+      output.storage_file_share_resource_group_name == "test-awc-rg" &&
+      local.prerequisites.storage.file_share_resource_group_name == "test-awc-rg"
     )
     error_message = "The file share handoff must include its created storage account's resource group."
   }
@@ -431,10 +450,10 @@ run "ccf_nfs_share_creates_private_storage_handoff" {
   assert {
     condition = (
       output.storage_nfs_file_share_name == "test-ccf-data" &&
-      output.storage_nfs_file_share_resource_group_name == "test-csk-prereqs-rg" &&
+      output.storage_nfs_file_share_resource_group_name == "test-awc-rg" &&
       output.resource_names.storage.nfs_storage_account == "testnfs38c6cbd2" &&
       local.prerequisites.storage.nfs_file_share_name == "test-ccf-data" &&
-      local.prerequisites.storage.nfs_file_share_resource_group_name == "test-csk-prereqs-rg"
+      local.prerequisites.storage.nfs_file_share_resource_group_name == "test-awc-rg"
     )
     error_message = "The CCF NFS feature must create and report the dedicated private FileStorage share."
   }

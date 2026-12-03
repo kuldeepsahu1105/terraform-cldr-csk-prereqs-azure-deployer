@@ -6,6 +6,17 @@ Notable changes are grouped by date; this repository has no tagged releases yet.
 
 ### Changed
 
+- Application public and private DNS zones are disabled by default; NFS private
+  endpoint DNS integration remains enabled with the NFS share.
+- Default resource group and network resource names use `<prefix>-awc-*`.
+  The sample private subnet keys are now `private-1` and `private-2`. Existing
+  deployments can see resource replacement and changed subnet state addresses;
+  review plans and back up state and data before applying.
+
+## 2026-12-03
+
+### Changed
+
 - The default profile now includes a public-facing subnet, NAT Gateway, public
   admin VM with bootstrap and DNS tooling, blob storage, Premium NFS share, and
   public/private DNS zones. Review the Cloudera VPN source CIDRs and supply

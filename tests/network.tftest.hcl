@@ -39,4 +39,16 @@ run "public_admin_rules_restrict_ssh_and_https" {
     ])
     error_message = "Public admin SSH and HTTPS must be restricted to the configured source CIDRs."
   }
+
+  assert {
+    condition = (
+      azurerm_virtual_network.this[0].name == "test-awc-vnet" &&
+      azurerm_subnet.private["private-1"].name == "test-awc-private-1-snet" &&
+      azurerm_subnet.public["public-1"].name == "test-awc-public-1-snet" &&
+      azurerm_network_security_group.public[0].name == "test-awc-public-nsg" &&
+      azurerm_nat_gateway.this[0].name == "test-awc-nat" &&
+      output.resource_names.private_subnets["private-1"] == azurerm_subnet.private["private-1"].name
+    )
+    error_message = "Created network resources and their reported names must use the AWC prefix."
+  }
 }

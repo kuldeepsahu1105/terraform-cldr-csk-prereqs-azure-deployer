@@ -75,16 +75,16 @@ OIDC/federation requires platform/provider-specific setup; selecting
 
 - [ ] **Required input:** set `prefix` (4-16 lowercase letters/digits/hyphens,
   starting with a letter and ending with a letter/digit). It is the only root
-  variable without a Terraform default, but the default deployment also requires
-  `public_dns_zone_name` and nonempty `private_dns_zone_names`. Review the
-  Cloudera VPN `admin_source_cidrs` defaults. An SSH key is generated unless
+  variable without a Terraform default. Application DNS zones are optional and
+  require valid names when enabled. Review the Cloudera VPN `admin_source_cidrs`
+  defaults. An SSH key is generated unless
   `admin_ssh_public_key` is provided. Review `location`
   (default `eastus`), `owner`, and
   `tags`; a reused resource group's location is used instead of `location`.
 - [ ] **Network defaults:** review `create_resource_group`, `resource_group_name`,
   `create_vnet`, `vnet_name`, `vnet_address_space`, and `private_subnets`.
-  The sample uses `workers-1` / `workers-2`, unlike the variable defaults
-  `private-1` / `private-2`. Keep subnet keys distinct across private/public maps.
+  The sample and variable defaults use `private-1` / `private-2` and
+  `public-1`. Keep subnet keys distinct across private/public maps.
   Every subnet needs exactly one of `address_prefixes` or `existing_id`;
   `name` is an optional override. Confirm CIDRs fit the selected VNet without overlap.
 - [ ] **Access and egress:** review `manage_subnet_nsg_associations`,
@@ -143,14 +143,13 @@ The NFS account, share, private endpoint, and DNS integration have separate
 outputs and prerequisites JSON fields. They are null when
 `create_nfs_file_share = false`.
 
-**Admin VM pitfall:** the copied sample renames the private subnet keys. For a
-VM on the first sample private subnet, edit the existing file:
+**Admin VM:** for a VM on the first sample private subnet, edit the existing file:
 
 ```bash
 vi terraform.tfvars.dev
 ```
 
-Set `admin_vm_subnet_key = "workers-1"` and `admin_vm_public_ip = false`.
+Set `admin_vm_subnet_key = "private-1"` and `admin_vm_public_ip = false`.
 Review `private_inbound_rules` for approved Bastion/private SSH access; the module
 does not automatically add private SSH rules.
 
@@ -322,8 +321,8 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Storage | On | StorageV2, ZRS, TLS 1.2, no anonymous nested-item access |
 | CCF shared filesystem | On | Separate Premium FileStorage NFS share, private endpoint, and `privatelink.file.core.windows.net` DNS integration; required when CCF projects share a filesystem |
 | Storage firewall | Open Azure network by default | Set `storage_allowed_subnet_keys` to switch default action to Deny and allow selected service-endpoint subnets |
-| Public DNS | On | Requires an owned zone name; optional NS delegation into an existing Azure DNS parent zone |
-| Private DNS | On | Requires names; creates and links every named private zone to the selected VNet |
+| Public DNS | Off | When enabled, requires an owned zone name; optional NS delegation into an existing Azure DNS parent zone |
+| Private DNS | Off | When enabled, requires names; creates and links every named private zone to the selected VNet. The NFS private endpoint DNS zone is independent. |
 | DNS record synchronization | Manual | `scripts/ccf-dns/` uses operator-supplied public/private IPs and exact zone/resource-group names; dry-run first and do not overlap Terraform record ownership |
 | Caddy reverse proxy | Manual | Generates CCF/AWC snippets with upstream TLS verification by default; live output validates before reload |
 | Workload identity | Create | Creates an Entra app/service principal and client secret; defaults to Contributor plus Storage Blob Data Contributor at subscription scope |
@@ -336,11 +335,11 @@ The root module coordinates dependencies and tagging. Feature implementations li
 
 | Resource | Prefix-derived default |
 |---|---|
-| Resource group | `<prefix>-csk-prereqs-rg` |
-| VNet | `<prefix>-csk-vnet` |
-| Private/public subnet | `<prefix>-<subnet-map-key>-snet` |
-| Private/public NSG | `<prefix>-csk-private-nsg`, `<prefix>-csk-public-nsg` |
-| NAT Gateway/public IP | `<prefix>-csk-nat`, `<prefix>-csk-nat-pip` |
+| Resource group | `<prefix>-awc-rg` |
+| VNet | `<prefix>-awc-vnet` |
+| Private/public subnet | `<prefix>-awc-<subnet-map-key>-snet` |
+| Private/public NSG | `<prefix>-awc-private-nsg`, `<prefix>-awc-public-nsg` |
+| NAT Gateway/public IP | `<prefix>-awc-nat`, `<prefix>-awc-nat-pip` |
 | Azure Bastion/public IP | `<prefix>-bastion`, `<prefix>-bastion-pip` |
 | Admin VM/NIC/public IP | `<prefix>-admin-vm`, `<prefix>-admin-nic`, `<prefix>-admin-pip` |
 | Storage account | normalized `<prefix><8-char-subscription-hash>`, truncated to 24 characters |
@@ -350,6 +349,13 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
 
 DNS zone and delegation names remain explicit because they represent externally governed namespaces. Existing resource IDs retain their existing names. Common tags include `Prefix=<prefix>` and `Deployment=<prefix>-csk-prereqs` in addition to owner, environment, workload, and Terraform management tags.
+
+Changing an existing deployment to these defaults can replace the resource
+group, VNet, subnets, and dependent resources. Subnet map keys are Terraform
+`for_each` instance keys; changing `workers-1`/`workers-2` to
+`private-1`/`private-2` changes their state addresses as well. Back up state and
+data and review the full plan before applying; do not apply unexpected
+destruction. Explicit resource and subnet names remain supported.
 
 The optional [Azure DNS and Caddy toolkit](../scripts/ccf-dns/README.md) syncs
 public and private A records only after explicit operator input. It does not

@@ -11,16 +11,16 @@ output "resource_names" {
     vnet = local.vnet_name
     private_subnets = {
       for key, subnet in var.private_subnets :
-      key => subnet.existing_id != "" ? null : (subnet.name != "" ? subnet.name : "${var.prefix}-${key}-snet")
+      key => subnet.existing_id != "" ? null : (subnet.name != "" ? subnet.name : "${var.prefix}-awc-${key}-snet")
     }
     public_subnets = {
       for key, subnet in var.public_subnets :
-      key => subnet.existing_id != "" ? null : (subnet.name != "" ? subnet.name : "${var.prefix}-${key}-snet")
+      key => subnet.existing_id != "" ? null : (subnet.name != "" ? subnet.name : "${var.prefix}-awc-${key}-snet")
     }
-    private_nsg   = "${var.prefix}-csk-private-nsg"
-    public_nsg    = length(var.public_subnets) > 0 ? "${var.prefix}-csk-public-nsg" : null
-    nat_gateway   = var.enable_nat_gateway ? "${var.prefix}-csk-nat" : null
-    nat_public_ip = var.enable_nat_gateway ? "${var.prefix}-csk-nat-pip" : null
+    private_nsg   = "${var.prefix}-awc-private-nsg"
+    public_nsg    = length(var.public_subnets) > 0 ? "${var.prefix}-awc-public-nsg" : null
+    nat_gateway   = var.enable_nat_gateway ? "${var.prefix}-awc-nat" : null
+    nat_public_ip = var.enable_nat_gateway ? "${var.prefix}-awc-nat-pip" : null
   }
 }
 

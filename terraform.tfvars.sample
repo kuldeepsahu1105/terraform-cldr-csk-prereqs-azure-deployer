@@ -13,11 +13,11 @@ location = "eastus"
 # Never put azure_client_secret in this file or pass it with -var.
 
 private_subnets = {
-  workers-1 = {
-    # name omitted -> cskdev-workers-1-snet
+  private-1 = {
+    # name omitted -> cskdev-awc-private-1-snet
     address_prefixes = ["10.42.1.0/24"]
   }
-  workers-2 = {
+  private-2 = {
     # name can explicitly override the prefix-derived default
     address_prefixes = ["10.42.2.0/24"]
   }
@@ -49,12 +49,12 @@ admin_source_cidrs = [
   "208.127.31.110/32",
 ]
 
-# Replace with an owned child domain. Delegate the public zone at your DNS
-# provider, or configure create_parent_dns_delegation for an Azure parent zone.
+# Optional application DNS zones. If enabled, provide owned names and delegate
+# the public zone at your DNS provider or an existing Azure parent zone.
 create_storage_account   = true
-create_public_dns_zone   = true
+create_public_dns_zone   = false
 public_dns_zone_name     = ""
-create_private_dns_zones = true
+create_private_dns_zones = false
 private_dns_zone_names   = []
 
 # Downstream identity and local credential bundle are enabled by default.
@@ -67,10 +67,10 @@ workload_identity_scope         = ""
 create_workload_identity_secret = true
 
 # CCF shared project filesystem: dedicated Premium FileStorage + NFS + private endpoint.
-# Use a private-endpoint subnet key present in private_subnets (sample: workers-2).
+# Use a private-endpoint subnet key present in private_subnets (sample: private-2).
 # Set nfs_storage_account_name only if you need to override the generated unique name.
 create_nfs_file_share            = true
-nfs_private_endpoint_subnet_key = "workers-2"
+nfs_private_endpoint_subnet_key = "private-2"
 nfs_file_share_quota_gb          = 100
 # nfs_private_dns_zone_id           = "/subscriptions/<subscription-id>/resourceGroups/<dns-rg>/providers/Microsoft.Network/privateDnsZones/privatelink.file.core.windows.net"
 # Authenticated AzureAD principal is always included; add team/break-glass owners:

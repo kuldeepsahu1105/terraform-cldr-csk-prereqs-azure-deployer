@@ -98,7 +98,7 @@ variable "create_resource_group" {
 
 variable "resource_group_name" {
   type        = string
-  description = "Resource group to create or reuse. Empty uses <prefix>-csk-prereqs-rg when creating."
+  description = "Resource group to create or reuse. Empty uses <prefix>-awc-rg when creating."
   default     = ""
 
   validation {
@@ -115,7 +115,7 @@ variable "create_vnet" {
 
 variable "vnet_name" {
   type        = string
-  description = "Created VNet name. Empty uses <prefix>-csk-vnet."
+  description = "Created VNet name. Empty uses <prefix>-awc-vnet."
   default     = ""
 }
 
@@ -181,7 +181,7 @@ variable "private_subnets" {
         alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))]) &&
         (
           subnet.existing_id != "" ||
-          can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$", subnet.name != "" ? subnet.name : "${var.prefix}-${key}-snet"))
+          can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$", subnet.name != "" ? subnet.name : "${var.prefix}-awc-${key}-snet"))
         )
       ])
     )
@@ -209,7 +209,7 @@ variable "public_subnets" {
       alltrue([for cidr in subnet.address_prefixes : can(cidrhost(cidr, 0))]) &&
       (
         subnet.existing_id != "" ||
-        can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$", subnet.name != "" ? subnet.name : "${var.prefix}-${key}-snet"))
+        can(regex("^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}$", subnet.name != "" ? subnet.name : "${var.prefix}-awc-${key}-snet"))
       )
     ])
     error_message = "Each public subnet must set exactly one of address_prefixes or existing_id, and its explicit or prefix-derived name must be a valid Azure subnet name."
@@ -515,7 +515,7 @@ variable "storage_allowed_subnet_keys" {
 variable "create_private_dns_zones" {
   type        = bool
   description = "Create and link private DNS zones to the VNet."
-  default     = true
+  default     = false
 
   validation {
     condition     = !var.create_private_dns_zones || length(var.private_dns_zone_names) > 0
@@ -532,7 +532,7 @@ variable "private_dns_zone_names" {
 variable "create_public_dns_zone" {
   type        = bool
   description = "Create a public Azure DNS zone."
-  default     = true
+  default     = false
 }
 
 variable "public_dns_zone_name" {

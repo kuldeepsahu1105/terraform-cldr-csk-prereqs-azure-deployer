@@ -1,5 +1,5 @@
 locals {
-  resource_group_name       = var.resource_group_name != "" ? var.resource_group_name : "${var.prefix}-csk-prereqs-rg"
+  resource_group_name       = var.resource_group_name != "" ? var.resource_group_name : "${var.prefix}-awc-rg"
   effective_subscription_id = data.azurerm_client_config.current.subscription_id
   effective_tenant_id       = data.azurerm_client_config.current.tenant_id
   common_tags = merge({

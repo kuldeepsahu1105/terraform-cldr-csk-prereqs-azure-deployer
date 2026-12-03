@@ -6,8 +6,8 @@ Azure portal, or Azure CLI. Each path covers the core CCF requirements: a
 resource group, a VNet with two subnets, internet egress, an Entra application
 and client secret with subscription-level Contributor, and a Premium
 FileStorage NFS share behind a private endpoint. The Terraform default profile
-also creates a public-facing subnet, jump VM, blob storage, and application DNS
-zones; the portal and CLI examples below focus on the core requirements.
+also creates a public-facing subnet, jump VM and blob storage; application DNS
+zones are optional. The portal and CLI examples focus on the core requirements.
 CCF projects that share a
 filesystem require the NFS share; Cloudera Data Services require shared storage.
 
@@ -44,10 +44,10 @@ overlap with on-premises, hub, peered, or Cloudera networks.
 |---|---|
 | Prefix | `cskdemo` |
 | Region | `eastus` |
-| Resource group | `cskdemo-csk-prereqs-rg` |
-| VNet | `cskdemo-csk-vnet`, `10.42.0.0/16` |
-| Worker subnet 1 | `workers-1`, `10.42.1.0/24` |
-| Worker subnet 2 | `workers-2`, `10.42.2.0/24` |
+| Resource group | `cskdemo-awc-rg` |
+| VNet | `cskdemo-awc-vnet`, `10.42.0.0/16` |
+| Private subnet 1 | `cskdemo-awc-private-1-snet`, `10.42.1.0/24` |
+| Private subnet 2 | `cskdemo-awc-private-2-snet`, `10.42.2.0/24` |
 | Entra application | `cskdemo-csk-workload` |
 | NFS share | `cskdemo-ccf-data`, 100 GiB |
 | Private DNS zone | `privatelink.file.core.windows.net` |
@@ -89,10 +89,10 @@ will use.
    location = "eastus"
 
    private_subnets = {
-     workers-1 = {
+     private-1 = {
        address_prefixes = ["10.42.1.0/24"]
      }
-     workers-2 = {
+     private-2 = {
        address_prefixes = ["10.42.2.0/24"]
      }
    }
@@ -106,15 +106,15 @@ will use.
    write_local_azure_credentials   = true
 
    create_nfs_file_share            = true
-   nfs_private_endpoint_subnet_key = "workers-2"
+   nfs_private_endpoint_subnet_key = "private-2"
    nfs_file_share_quota_gb          = 100
    ```
 
-   Replace the sample's empty `public_dns_zone_name` and `private_dns_zone_names`
-   with approved values and review `admin_source_cidrs`. Leaving
+   Review `admin_source_cidrs`. If enabling application DNS zones, supply
+   `public_dns_zone_name` and `private_dns_zone_names`. Leaving
    `admin_ssh_public_key` empty generates a private PEM in the execution
    directory; protect that file and Terraform state.
-   The default profile includes a public jump VM, DNS zones, blob storage, and
+   The default profile includes a public jump VM, blob storage, and
    a billable NAT Gateway and Premium NFS share. Review the full plan and costs.
    The public subnet NSG permits SSH and HTTPS only from the configured CIDRs.
 
@@ -170,10 +170,11 @@ same example names and CIDRs from [Shared example inputs](#shared-example-inputs
    administrator to grant the operator resource-creation permissions, the
    approved Entra app-registration permissions, and subscription role-assignment
    permission.
-2. In **Resource groups**, create `cskdemo-csk-prereqs-rg` in `eastus`.
-3. In **Virtual networks**, create `cskdemo-csk-vnet` with address space
-   `10.42.0.0/16` and two subnets: `workers-1` (`10.42.1.0/24`) and `workers-2`
-   (`10.42.2.0/24`). Configure the approved route/peering to Cloudera's internal
+2. In **Resource groups**, create `cskdemo-awc-rg` in `eastus`.
+3. In **Virtual networks**, create `cskdemo-awc-vnet` with address space
+   `10.42.0.0/16` and two subnets: `cskdemo-awc-private-1-snet`
+   (`10.42.1.0/24`) and `cskdemo-awc-private-2-snet` (`10.42.2.0/24`).
+   Configure the approved route/peering to Cloudera's internal
    network. For internet egress, create a Standard NAT Gateway and associate it
    with both subnets, or use the organization's approved egress path.
 4. In **Microsoft Entra ID > App registrations**, register a single-tenant
@@ -198,7 +199,7 @@ same example names and CIDRs from [Shared example inputs](#shared-example-inputs
    share using **NFS** protocol. Do not select SMB; the separate StorageV2 SMB
    share does not satisfy CCF's NFS requirement.
 8. Under **Security + networking > Networking**, create a private endpoint in
-   the selected VNet and `workers-2` subnet. Select the storage account and the
+   the selected VNet and `cskdemo-awc-private-2-snet` subnet. Select the storage account and the
    `file` subresource. Attach a private DNS zone group for
    `privatelink.file.core.windows.net`, and link that zone to the VNet. Disable
    public network access after private endpoint connectivity is confirmed.
@@ -227,15 +228,15 @@ TENANT_ID="$(az account show --query tenantId -o tsv)"
 
 PREFIX="cskdemo"
 LOCATION="eastus"
-RESOURCE_GROUP="${PREFIX}-csk-prereqs-rg"
-VNET="${PREFIX}-csk-vnet"
+RESOURCE_GROUP="${PREFIX}-awc-rg"
+VNET="${PREFIX}-awc-vnet"
 VNET_CIDR="10.42.0.0/16"
-SUBNET1="workers-1"
+SUBNET1="${PREFIX}-awc-private-1-snet"
 SUBNET1_CIDR="10.42.1.0/24"
-SUBNET2="workers-2"
+SUBNET2="${PREFIX}-awc-private-2-snet"
 SUBNET2_CIDR="10.42.2.0/24"
-NAT_PIP="${PREFIX}-csk-nat-pip"
-NAT_GATEWAY="${PREFIX}-csk-nat"
+NAT_PIP="${PREFIX}-awc-nat-pip"
+NAT_GATEWAY="${PREFIX}-awc-nat"
 APP_NAME="${PREFIX}-csk-workload"
 APP_SECRET_NAME="${PREFIX}-ccf-client-secret"
 FILE_SHARE="${PREFIX}-ccf-data"
