@@ -176,8 +176,20 @@ output "admin_vm_public_ip" {
   value       = module.admin.admin_vm_public_ip
 }
 
+output "admin_ssh_key_file" {
+  description = "Generated admin SSH private key path, or null when an existing public key is supplied."
+  value       = var.create_admin_vm && var.admin_ssh_public_key == "" ? local_sensitive_file.admin_ssh_key[0].filename : null
+}
+
+output "admin_ssh_login_command" {
+  description = "SSH command for the public admin VM using its generated key, or null when unavailable."
+  value = var.create_admin_vm && var.admin_vm_public_ip && var.admin_ssh_public_key == "" ? format(
+    "ssh -i %s %s@%s", local_sensitive_file.admin_ssh_key[0].filename, var.admin_username, module.admin.admin_vm_public_ip
+  ) : null
+}
+
 output "admin_vm_bootstrap_enabled" {
-  description = "Whether the opt-in admin VM bootstrap and readiness check are configured."
+  description = "Whether the admin VM bootstrap and readiness check are configured."
   value       = module.admin.admin_vm_bootstrap_enabled
 }
 

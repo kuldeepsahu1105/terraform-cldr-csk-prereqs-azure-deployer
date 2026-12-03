@@ -57,6 +57,10 @@ locals {
       bastion_fqdn        = module.admin.azure_bastion_fqdn
       bootstrap_enabled   = module.admin.admin_vm_bootstrap_enabled
       dns_toolkit_enabled = module.admin.admin_vm_dns_toolkit_enabled
+      ssh_key_file        = var.create_admin_vm && var.admin_ssh_public_key == "" ? local_sensitive_file.admin_ssh_key[0].filename : null
+      ssh_login_command = var.create_admin_vm && var.admin_vm_public_ip && var.admin_ssh_public_key == "" ? format(
+        "ssh -i %s %s@%s", local_sensitive_file.admin_ssh_key[0].filename, var.admin_username, module.admin.admin_vm_public_ip
+      ) : null
     }
   }
 
@@ -66,6 +70,12 @@ locals {
     provider        = "azurerm"
     tenant_id       = local.effective_tenant_id
     subscription_id = local.effective_subscription_id
+    admin = {
+      ssh_key_file = var.create_admin_vm && var.admin_ssh_public_key == "" ? local_sensitive_file.admin_ssh_key[0].filename : null
+      ssh_login_command = var.create_admin_vm && var.admin_vm_public_ip && var.admin_ssh_public_key == "" ? format(
+        "ssh -i %s %s@%s", local_sensitive_file.admin_ssh_key[0].filename, var.admin_username, module.admin.admin_vm_public_ip
+      ) : null
+    }
     identity = {
       client_id                = module.identity.client_id
       object_id                = module.identity.service_principal_object_id

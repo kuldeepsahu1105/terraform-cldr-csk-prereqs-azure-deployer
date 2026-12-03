@@ -23,22 +23,39 @@ private_subnets = {
   }
 }
 
-# Optional Azure-managed private egress.
-enable_nat_gateway = false
+# Azure subnets are child resources visible under the VNet's Subnets blade.
+public_subnets = {
+  public-1 = {
+    address_prefixes = ["10.42.0.0/24"]
+  }
+}
+enable_nat_gateway = true
 
-# Optional administration path.
+# Public jump VM. Empty public key generates <prefix>-azure-bastion-ssh-key.pem
+# with mode 0600. Set a public key to use your own instead.
+# The CIDRs below are the approved Cloudera VPN gateways; review and override
+# them for your environment. Ports 22 and 443 are restricted to these CIDRs.
 create_azure_bastion = false
-create_admin_vm      = false
-# Set true with create_admin_vm to install the CSK toolchain and wait for readiness.
-# bootstrap_admin_vm  = true
-# Set true with bootstrap_admin_vm to bundle the Azure DNS/Caddy scripts and README.
-# install_admin_vm_dns_toolkit = true
-# admin_ssh_public_key = "ssh-ed25519 AAAA..."
+create_admin_vm      = true
+admin_vm_subnet_key  = "public-1"
+admin_vm_public_ip   = true
+bootstrap_admin_vm   = true
+install_admin_vm_dns_toolkit = true
+admin_ssh_public_key = ""
+admin_source_cidrs = [
+  "137.83.231.11/32",
+  "137.83.231.109/32",
+  "208.127.31.11/32",
+  "208.127.31.110/32",
+]
 
-# Optional downstream storage and DNS.
-create_storage_account  = false
-create_public_dns_zone  = false
-create_private_dns_zones = false
+# Replace with an owned child domain. Delegate the public zone at your DNS
+# provider, or configure create_parent_dns_delegation for an Azure parent zone.
+create_storage_account   = true
+create_public_dns_zone   = true
+public_dns_zone_name     = ""
+create_private_dns_zones = true
+private_dns_zone_names   = []
 
 # Downstream identity and local credential bundle are enabled by default.
 # Cloudera Cloud Factory requires Contributor; blob role supports artifact staging.
@@ -52,9 +69,9 @@ create_workload_identity_secret = true
 # CCF shared project filesystem: dedicated Premium FileStorage + NFS + private endpoint.
 # Use a private-endpoint subnet key present in private_subnets (sample: workers-2).
 # Set nfs_storage_account_name only if you need to override the generated unique name.
-# create_nfs_file_share             = true
-# nfs_private_endpoint_subnet_key  = "workers-2"
-# nfs_file_share_quota_gb           = 100
+create_nfs_file_share            = true
+nfs_private_endpoint_subnet_key = "workers-2"
+nfs_file_share_quota_gb          = 100
 # nfs_private_dns_zone_id           = "/subscriptions/<subscription-id>/resourceGroups/<dns-rg>/providers/Microsoft.Network/privateDnsZones/privatelink.file.core.windows.net"
 # Authenticated AzureAD principal is always included; add team/break-glass owners:
 # workload_identity_additional_owner_object_ids = ["<entra-object-id>"]

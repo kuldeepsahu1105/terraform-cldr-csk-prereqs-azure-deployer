@@ -127,6 +127,22 @@ resource "azurerm_network_security_group" "public" {
       destination_address_prefix = "*"
     }
   }
+
+  dynamic "security_rule" {
+    for_each = length(var.admin_source_cidrs) > 0 ? [1] : []
+
+    content {
+      name                       = "AllowAdminHTTPS"
+      priority                   = 110
+      direction                  = "Inbound"
+      access                     = "Allow"
+      protocol                   = "Tcp"
+      source_port_range          = "*"
+      destination_port_range     = "443"
+      source_address_prefixes    = var.admin_source_cidrs
+      destination_address_prefix = "*"
+    }
+  }
 }
 
 resource "azurerm_subnet_network_security_group_association" "private" {

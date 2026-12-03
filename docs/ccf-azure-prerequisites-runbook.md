@@ -2,10 +2,13 @@
 
 Use one of these three paths to prepare an Azure subscription before adding an
 Azure cloud credential to Cloudera Cloud Factory (CCF): Terraform automation,
-Azure portal, or Azure CLI. Each path creates the same baseline: a dedicated
+Azure portal, or Azure CLI. Each path covers the core CCF requirements: a
 resource group, a VNet with two subnets, internet egress, an Entra application
 and client secret with subscription-level Contributor, and a Premium
-FileStorage NFS share behind a private endpoint. CCF projects that share a
+FileStorage NFS share behind a private endpoint. The Terraform default profile
+also creates a public-facing subnet, jump VM, blob storage, and application DNS
+zones; the portal and CLI examples below focus on the core requirements.
+CCF projects that share a
 filesystem require the NFS share; Cloudera Data Services require shared storage.
 
 The network path to Cloudera's internal services is environment-specific. The
@@ -107,11 +110,19 @@ will use.
    nfs_file_share_quota_gb          = 100
    ```
 
+   Replace the sample's empty `public_dns_zone_name` and `private_dns_zone_names`
+   with approved values and review `admin_source_cidrs`. Leaving
+   `admin_ssh_public_key` empty generates a private PEM in the execution
+   directory; protect that file and Terraform state.
+   The default profile includes a public jump VM, DNS zones, blob storage, and
+   a billable NAT Gateway and Premium NFS share. Review the full plan and costs.
+   The public subnet NSG permits SSH and HTTPS only from the configured CIDRs.
+
    This feature creates a dedicated Premium `FileStorage` account using
    `Premium_LRS`, an NFS share, a private endpoint, and the
    `privatelink.file.core.windows.net` private DNS zone and VNet link. It is
    separate from `create_storage_account` / `create_file_share`, which create
-   the optional StorageV2 blob account and an SMB share.
+   the StorageV2 blob account and optional SMB share.
 
    If your network team already manages the file private DNS zone, set
    `nfs_private_dns_zone_id` to its full Azure resource ID. The existing zone

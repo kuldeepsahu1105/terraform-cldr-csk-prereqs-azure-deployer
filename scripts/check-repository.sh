@@ -2,9 +2,14 @@
 set -euo pipefail
 
 if git ls-files \
-  | grep -E '(^|/)(terraform\.tfstate($|\.)|terraform\.tfvars($|\.)|.*-csk-prereqs\.json$|.*-cost-assumptions\.txt$|.*-cost-report-v1\.(json|txt|csv)$|.*-azure-credentials\.json$|cost-inputs/)' \
+  | grep -E '(^|/)(terraform\.tfstate($|\.)|terraform\.tfvars($|\.)|.*-csk-prereqs\.json$|.*-cost-assumptions\.txt$|.*-cost-report-v1\.(json|txt|csv)$|.*-azure-credentials\.json$|.*-azure-bastion-ssh-key\.pem$|cost-inputs/)' \
   | grep -vE '(^|/)terraform\.tfvars\.sample$' >/dev/null; then
   echo "Tracked state, secret tfvars, or generated artifact detected." >&2
+  exit 1
+fi
+
+if ! git check-ignore -q "safety-test-azure-bastion-ssh-key.pem"; then
+  echo "Generated SSH private key filename pattern is not gitignored." >&2
   exit 1
 fi
 

@@ -2,7 +2,17 @@
 
 Production-oriented Terraform for the Microsoft Azure infrastructure needed before deploying Cloudera CSK, self-managed CCF, and AWC. It is the Azure peer to the AWS prerequisites deployer, using Azure-native networking, identity, DNS, storage, and administration resources.
 
-The default deployment creates a private resource group/VNet with two private subnets and an NSG, plus a downstream Entra workload application/service principal, client secret, subscription-scoped `Contributor` and `Storage Blob Data Contributor` assignments, and local mode-`0600` credential bundle. NAT Gateway, public subnets, Azure Bastion, an admin VM and its CSK tool bootstrap, storage, DNS, and hosted CCF registration remain opt-in. The dedicated Premium NFS Azure Files share, private endpoint, and private DNS integration are opt-in for projects that need a shared filesystem.
+The default deployment includes a VNet with two private subnets and one public-facing subnet, NSGs, NAT Gateway, a public admin VM with bootstrap tools, blob storage, a Premium NFS Azure Files share with private endpoint, public/private DNS zones, and an Entra workload identity with subscription-scoped `Contributor` and `Storage Blob Data Contributor`. Azure Bastion and hosted CCF registration remain optional.
+
+**Before planning:** supply owned DNS names and review the default Cloudera VPN source CIDRs in `terraform.tfvars.dev`. Terraform generates a 4096-bit RSA SSH key unless you supply a public key. The default VM, public IPs, NAT Gateway, Premium NFS provisioned capacity, storage and DNS incur charges. Existing installations must review their plan carefully: updated defaults can create resources, change network associations, and alter exposure. Existing tfvars values override new defaults.
+
+For an existing minimal deployment, preserve the old behavior explicitly before
+upgrading: set `public_subnets = {}`, `enable_nat_gateway = false`,
+`create_admin_vm = false`, `admin_vm_public_ip = false`,
+`bootstrap_admin_vm = false`, `install_admin_vm_dns_toolkit = false`,
+`create_storage_account = false`, `create_nfs_file_share = false`,
+`create_public_dns_zone = false`, and `create_private_dns_zones = false`.
+Choose the features to enable after reviewing the plan and costs.
 
 ## Contents
 
@@ -31,10 +41,10 @@ flowchart LR
     Operator["Operator / CI"] --> Terraform["Terraform root"]
     Terraform --> ResourceGroup["Resource group<br/>create or reuse"]
     Terraform --> Network["Network module"]
-    Terraform -.-> Admin["Optional admin VM and Azure Bastion"]
-    Terraform -.-> Storage["Optional StorageV2<br/>blob / SMB Azure Files"]
-    Terraform -.-> NFS["Optional Premium FileStorage<br/>NFS share + private endpoint"]
-    Terraform -.-> DNS["Optional Azure DNS<br/>public/private zones"]
+    Terraform --> Admin["Admin VM<br/>optional Azure Bastion"]
+    Terraform --> Storage["StorageV2<br/>blob / optional SMB Azure Files"]
+    Terraform --> NFS["Premium FileStorage<br/>NFS share + private endpoint"]
+    Terraform --> DNS["Azure DNS<br/>public/private zones"]
     Terraform -.-> Identity["Default Entra workload identity<br/>and Azure RBAC"]
     Terraform -.-> Registration["Optional hosted CCF handoff"]
     Terraform -.-> Artifacts["Prerequisites JSON<br/>cost assumptions<br/>0600 credential bundle"]
@@ -42,11 +52,11 @@ flowchart LR
     subgraph Azure["Azure resource group"]
         VNet["New or existing VNet"]
         Private["Private subnets and NSG"]
-        Public["Optional public subnets"]
-        NAT["Optional NAT Gateway"]
+        Public["Public-facing subnet"]
+        NAT["NAT Gateway"]
         Bastion["Optional Azure Bastion"]
-        VM["Optional Ubuntu admin VM"]
-        StorageAccount["Optional storage account"]
+        VM["Ubuntu admin VM"]
+        StorageAccount["Blob storage account"]
         Entra["Application and service principal"]
     end
     Network --> VNet
@@ -67,6 +77,7 @@ Prerequisites:
 - Azure CLI with an authenticated account (`az login`)
 - An active Azure subscription
 - The signed-in user must have sufficient Azure RBAC and Microsoft Graph/Entra permission to create the default resources, application, service principal, password, and role assignment
+- DNS zone names you own and reviewed admin source CIDRs; DNS custom roles also require role-definition and role-assignment permissions
 
 Default interactive authentication requires no deployment app ID or secret:
 
@@ -155,9 +166,9 @@ These robot values are unrelated to Azure provider authentication and are never 
 
 | Model | Important settings |
 |---|---|
-| Private, routed by enterprise network | Defaults; add corporate routes outside this module as required |
-| Private with Azure-managed egress | `enable_nat_gateway = true` |
-| Public admin VM | Add a public subnet, set `create_admin_vm = true`, `admin_vm_public_ip = true`, and explicit `admin_source_cidrs` |
+| Private, routed by enterprise network | Disable NAT, the public admin VM and public subnet; add corporate routes outside this module |
+| Private with Azure-managed egress | NAT Gateway is enabled by default for private subnets |
+| Public admin VM | Default; a private key is generated unless `admin_ssh_public_key` is provided; review `admin_source_cidrs` |
 | Azure Bastion administration | `create_azure_bastion = true`, `create_admin_vm = true`; VM may stay private |
 | Existing resource group/VNet/subnets | Disable create flags and supply names/`existing_id` values |
 
@@ -169,15 +180,30 @@ resource_group_name   = "shared-platform-rg"
 create_vnet           = false
 existing_vnet_name    = "shared-hub-vnet"
 existing_vnet_resource_group_name = "shared-network-rg"
+public_subnets = {}
+enable_nat_gateway = false
+create_admin_vm = false
+admin_vm_public_ip = false
+bootstrap_admin_vm = false
+install_admin_vm_dns_toolkit = false
+nfs_private_endpoint_subnet_key = "workers"
 
 private_subnets = {
   workers = {
     existing_id = "/subscriptions/.../resourceGroups/.../providers/Microsoft.Network/virtualNetworks/shared-hub-vnet/subnets/workers"
   }
+  workers-2 = {
+    existing_id = "/subscriptions/.../resourceGroups/.../providers/Microsoft.Network/virtualNetworks/shared-hub-vnet/subnets/workers-2"
+  }
 }
 ```
 
-Set `manage_subnet_nsg_associations = false` when reused subnets already have centrally managed NSGs. Terraform cannot attach two NSGs to one subnet.
+Set `manage_subnet_nsg_associations = false` when reused subnets already have centrally managed NSGs. Terraform cannot attach two NSGs to one subnet. Configure at least two actual subnets for CCF and supply their full IDs. NAT does not provide routes to the internal Cloudera network.
+
+The default public NSG permits SSH and HTTPS from the four configured Cloudera
+VPN gateway CIDRs; override `admin_source_cidrs` for your environment. It does
+not permit public HTTP/80. Arrange additional approved rules if certificate
+validation or application access needs them.
 
 ## Prefix-driven naming
 
@@ -193,6 +219,7 @@ One validated lowercase `prefix` drives all default names and the `Prefix`/`Depl
 | Container / file share | `<prefix>-ccf-artifacts`, `<prefix>-ccf-data` |
 | Entra application / secret label | `<prefix>-csk-workload`, `<prefix>-terraform-managed` |
 | Local artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
+| Generated SSH private key | `<prefix>-azure-bastion-ssh-key.pem` in the Terraform execution directory |
 
 Private DNS link names use `<prefix>-<zone-hash>-link`; public/private DNS zone names are explicit because they are externally delegated names. The `resource_names` output reports the effective names for created resources and artifacts.
 
@@ -237,6 +264,15 @@ Create and authorize the deployment service principal before exporting its value
 5. Supply the subscription ID, tenant ID, client ID, and secret through environment variables.
 
 Terraform outputs expose non-secret client/object IDs. By default, Terraform creates a separate downstream workload identity and writes its generated password to the sensitive local credential bundle. The password is also retained in Terraform state.
+
+When no SSH public key is supplied, Terraform writes the generated private key
+to `./<prefix>-azure-bastion-ssh-key.pem` with mode `0600`. The
+`admin_ssh_key_file` and `admin_ssh_login_command` outputs, prerequisites JSON
+and credential bundle include its path and login command. The private key
+itself stays in the PEM file and Terraform state, not the credential bundle.
+Protect the PEM and encrypted remote state, retain a secure backup, and never
+commit them; Terraform manages the file lifecycle. Supplying
+`admin_ssh_public_key` uses your existing key instead.
 
 ## Default local credential bundle
 
@@ -308,9 +344,9 @@ artifact and does not create resources.
 
 See [the full reference](docs/README-full-reference.md) for feature dependencies, module layout, security decisions, and operating guidance.
 
-Set `bootstrap_admin_vm = true` together with `create_admin_vm = true` to install Azure CLI, AWS CLI v2, Docker, Podman with its `passt`/`pasta` rootless-networking helper, `make`, the pinned CSK toolchain, and Caddy on Ubuntu. APT retries transient downloads, skips optional package indexes/recommendations, and explicitly verifies `make` and `pasta` before continuing. Terraform waits for cloud-init and checks the installed tools through the Azure VM Custom Script extension; no SSH connection or cloud deployment credential is required. Bootstrap logs remain at `/var/log/csk-admin-vm-bootstrap.log`, and interactive shells activate `/opt/csk-venv`. The VM's system-assigned identity is available for a later `az login --identity` after you grant it the required Azure roles.
+The default admin VM bootstrap installs Azure CLI, AWS CLI v2, Docker, Podman with its `passt`/`pasta` rootless-networking helper, `make`, the pinned CSK toolchain, and Caddy on Ubuntu. APT retries transient downloads, skips optional package indexes/recommendations, and explicitly verifies `make` and `pasta` before continuing. Terraform waits for cloud-init and checks the installed tools through the Azure VM Custom Script extension; no SSH connection or cloud deployment credential is required. Bootstrap logs remain at `/var/log/csk-admin-vm-bootstrap.log`, and interactive shells activate `/opt/csk-venv`. The VM's system-assigned identity is available for a later `az login --identity` after you grant it the required Azure roles.
 
-Set `install_admin_vm_dns_toolkit = true` with the bootstrap flag to also install the repository's Azure DNS/Caddy scripts and README under `/opt/csk-dns-toolkit`. The exact checked-out files are embedded in Azure custom data; the VM does not clone a repository or download toolkit scripts from unpinned URLs. Terraform includes the optional toolkit in its custom-data size validation.
+The enabled-by-default `install_admin_vm_dns_toolkit` installs the repository's Azure DNS/Caddy scripts under `/opt/csk-dns-toolkit`. The exact checked-out files are embedded in Azure custom data; the VM does not clone a repository or download toolkit scripts from unpinned URLs. Terraform includes the toolkit in its custom-data size validation.
 
 ## Grafana dashboards
 
@@ -318,7 +354,7 @@ The portable [Cloudera platform overview dashboard](dashboards/grafana/README.md
 
 ## Azure DNS and Caddy toolkit
 
-The optional [Azure CCF/AWC DNS and Caddy scripts](scripts/ccf-dns/README.md)
+The [Azure CCF/AWC DNS and Caddy scripts](scripts/ccf-dns/README.md)
 provide dry-run-first public/private A-record synchronization, CCF and AWC
 hostname inventories, and validated Caddy snippet generation. Operators
 explicitly provide endpoint addresses and zone/resource-group names; the Azure

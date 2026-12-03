@@ -17,6 +17,7 @@ crash.*.log
 cost-inputs/
 __pycache__/
 *-azure-credentials.json
+*-azure-bastion-ssh-key.pem
 
 .DS_Store
 .idea/

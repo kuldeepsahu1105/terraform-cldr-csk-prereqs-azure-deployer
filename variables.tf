@@ -195,8 +195,12 @@ variable "public_subnets" {
     address_prefixes = optional(list(string), [])
     existing_id      = optional(string, "")
   }))
-  description = "Optional public subnets to create or reuse."
-  default     = {}
+  description = "Public-facing subnets to create or reuse. Azure public access requires a public IP or load balancer and appropriate NSG rules."
+  default = {
+    public-1 = {
+      address_prefixes = ["10.42.0.0/24"]
+    }
+  }
 
   validation {
     condition = alltrue([
@@ -215,7 +219,7 @@ variable "public_subnets" {
 variable "enable_nat_gateway" {
   type        = bool
   description = "Create a Standard NAT Gateway and attach it to all managed private subnets."
-  default     = false
+  default     = true
 }
 
 variable "nat_gateway_idle_timeout_minutes" {
@@ -287,13 +291,13 @@ variable "azure_bastion_subnet_cidr" {
 variable "create_admin_vm" {
   type        = bool
   description = "Create an Ubuntu admin VM in admin_vm_subnet_key."
-  default     = false
+  default     = true
 }
 
 variable "bootstrap_admin_vm" {
   type        = bool
   description = "Install CSK administration prerequisites on the admin VM and wait for bootstrap readiness."
-  default     = false
+  default     = true
 
   validation {
     condition     = !var.bootstrap_admin_vm || var.create_admin_vm
@@ -304,7 +308,7 @@ variable "bootstrap_admin_vm" {
 variable "install_admin_vm_dns_toolkit" {
   type        = bool
   description = "Install the local Azure DNS/Caddy toolkit on the bootstrapped admin VM."
-  default     = false
+  default     = true
 
   validation {
     condition     = !var.install_admin_vm_dns_toolkit || var.bootstrap_admin_vm
@@ -315,7 +319,7 @@ variable "install_admin_vm_dns_toolkit" {
 variable "admin_vm_subnet_key" {
   type        = string
   description = "Key from private_subnets or public_subnets used for the admin VM."
-  default     = "private-1"
+  default     = "public-1"
 
   validation {
     condition     = !var.create_admin_vm || contains(keys(merge(var.private_subnets, var.public_subnets)), var.admin_vm_subnet_key)
@@ -337,25 +341,30 @@ variable "admin_username" {
 
 variable "admin_ssh_public_key" {
   type        = string
-  description = "Existing OpenSSH public key for the admin VM. Required when create_admin_vm is true."
+  description = "Existing OpenSSH public key for the admin VM. Empty generates a new key and writes its private half to the execution directory."
   default     = ""
 
   validation {
-    condition     = !var.create_admin_vm || can(regex("^ssh-(rsa|ed25519|ecdsa-[^ ]+) ", trimspace(var.admin_ssh_public_key)))
-    error_message = "admin_ssh_public_key must be a valid OpenSSH public key when create_admin_vm is true."
+    condition     = var.admin_ssh_public_key == "" || can(regex("^ssh-(rsa|ed25519|ecdsa-[^ ]+) ", trimspace(var.admin_ssh_public_key)))
+    error_message = "admin_ssh_public_key must be empty or a valid OpenSSH public key."
   }
 }
 
 variable "admin_vm_public_ip" {
   type        = bool
   description = "Attach a public IP to the admin VM. Prefer Azure Bastion or private connectivity."
-  default     = false
+  default     = true
 }
 
 variable "admin_source_cidrs" {
   type        = list(string)
-  description = "CIDRs allowed to SSH to an admin VM with a public IP."
-  default     = []
+  description = "CIDRs allowed SSH and HTTPS access to the public subnet. Override to match your approved network."
+  default = [
+    "137.83.231.11/32",
+    "137.83.231.109/32",
+    "208.127.31.11/32",
+    "208.127.31.110/32",
+  ]
 
   validation {
     condition = (
@@ -369,7 +378,7 @@ variable "admin_source_cidrs" {
 variable "create_storage_account" {
   type        = bool
   description = "Create an encrypted StorageV2 account for downstream CCF/AWC artifacts."
-  default     = false
+  default     = true
 }
 
 variable "storage_account_name" {
@@ -431,7 +440,7 @@ variable "file_share_name" {
 variable "create_nfs_file_share" {
   type        = bool
   description = "Create a dedicated Premium FileStorage account with an NFS Azure Files share and private endpoint for CCF shared storage."
-  default     = false
+  default     = true
 }
 
 variable "nfs_storage_account_name" {
@@ -506,7 +515,7 @@ variable "storage_allowed_subnet_keys" {
 variable "create_private_dns_zones" {
   type        = bool
   description = "Create and link private DNS zones to the VNet."
-  default     = false
+  default     = true
 
   validation {
     condition     = !var.create_private_dns_zones || length(var.private_dns_zone_names) > 0
@@ -523,7 +532,7 @@ variable "private_dns_zone_names" {
 variable "create_public_dns_zone" {
   type        = bool
   description = "Create a public Azure DNS zone."
-  default     = false
+  default     = true
 }
 
 variable "public_dns_zone_name" {

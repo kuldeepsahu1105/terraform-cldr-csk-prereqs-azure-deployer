@@ -20,6 +20,14 @@ mock_provider "azuread" {
 mock_provider "local" {}
 
 mock_provider "time" {}
+mock_provider "tls" {}
+
+variables {
+  admin_ssh_public_key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXvYtHqlCP+JZDOm4XYxCso0lz8V1cShlNnmzLVF6qA test"
+  admin_source_cidrs     = ["192.0.2.1/32"]
+  public_dns_zone_name   = "test.example.com"
+  private_dns_zone_names = ["test.example.com"]
+}
 
 run "azure_cli_auth_requires_no_app_credentials" {
   command = plan
@@ -40,6 +48,21 @@ run "azure_cli_auth_requires_no_app_credentials" {
     )
     error_message = "Azure CLI mode must discover subscription and tenant IDs from the provider session."
   }
+
+  assert {
+    condition = (
+      length(output.private_subnet_ids) == 2 &&
+      length(output.public_subnet_ids) == 1 &&
+      output.nat_gateway_enabled &&
+      output.resource_names.network.public_nsg == "test-csk-public-nsg" &&
+      output.resource_names.network.nat_gateway == "test-csk-nat" &&
+      output.storage_container_name == "test-ccf-artifacts" &&
+      output.storage_nfs_file_share_name == "test-ccf-data" &&
+      output.admin_vm_bootstrap_enabled &&
+      output.admin_vm_dns_toolkit_enabled
+    )
+    error_message = "The default deployment must include public/private networking, NAT, blob and NFS storage, and a bootstrapped admin VM."
+  }
 }
 
 run "service_principal_auth_remains_available" {
@@ -56,6 +79,100 @@ run "service_principal_auth_remains_available" {
   assert {
     condition     = output.azure_authentication_mode == "service_principal"
     error_message = "Service-principal authentication must remain selectable."
+  }
+}
+
+run "full_defaults_require_operator_inputs" {
+  command = plan
+
+  variables {
+    prefix                 = "test"
+    admin_ssh_public_key   = ""
+    admin_source_cidrs     = []
+    public_dns_zone_name   = ""
+    private_dns_zone_names = []
+  }
+
+  expect_failures = [
+    var.admin_source_cidrs,
+    var.public_dns_zone_name,
+    var.create_private_dns_zones,
+  ]
+}
+
+run "admin_key_is_generated_by_default" {
+  command = plan
+
+  variables {
+    prefix               = "test"
+    admin_ssh_public_key = ""
+  }
+
+  assert {
+    condition = (
+      length(tls_private_key.admin) == 1 &&
+      length(local_sensitive_file.admin_ssh_key) == 1 &&
+      tls_private_key.admin[0].algorithm == "RSA" &&
+      tls_private_key.admin[0].rsa_bits == 4096 &&
+      local_sensitive_file.admin_ssh_key[0].file_permission == "0600" &&
+      output.admin_ssh_key_file == "./test-azure-bastion-ssh-key.pem" &&
+      local.prerequisites.admin.ssh_key_file == output.admin_ssh_key_file &&
+      local.azure_credential_bundle.admin.ssh_key_file == output.admin_ssh_key_file
+    )
+    error_message = "The generated SSH key must be included by path in both handoffs."
+  }
+}
+
+run "existing_admin_key_is_preserved" {
+  command = plan
+
+  variables {
+    prefix = "test"
+  }
+
+  assert {
+    condition = (
+      length(tls_private_key.admin) == 0 &&
+      length(local_sensitive_file.admin_ssh_key) == 0 &&
+      output.admin_ssh_key_file == null &&
+      output.admin_ssh_login_command == null
+    )
+    error_message = "A supplied public key must not generate or overwrite a private key."
+  }
+}
+
+run "full_defaults_can_be_disabled" {
+  command = plan
+
+  variables {
+    prefix                       = "test"
+    public_subnets               = {}
+    enable_nat_gateway           = false
+    create_admin_vm              = false
+    admin_vm_public_ip           = false
+    bootstrap_admin_vm           = false
+    install_admin_vm_dns_toolkit = false
+    create_storage_account       = false
+    create_nfs_file_share        = false
+    create_public_dns_zone       = false
+    create_private_dns_zones     = false
+    admin_ssh_public_key         = ""
+    admin_source_cidrs           = []
+    public_dns_zone_name         = ""
+    private_dns_zone_names       = []
+  }
+
+  assert {
+    condition = (
+      length(output.public_subnet_ids) == 0 &&
+      !output.nat_gateway_enabled &&
+      output.storage_account_id == null &&
+      output.storage_nfs_file_share_name == null &&
+      output.public_dns_zone_id == null &&
+      length(output.private_dns_zone_ids) == 0 &&
+      !output.admin_vm_bootstrap_enabled
+    )
+    error_message = "The expanded defaults must remain explicitly optional."
   }
 }
 
@@ -201,6 +318,7 @@ run "explicit_name_overrides_are_preserved" {
     file_share_name                       = "custom-share"
     workload_identity_display_name        = "custom-workload"
     workload_identity_secret_display_name = "custom-secret"
+    nfs_private_endpoint_subnet_key       = "batch"
     private_subnets = {
       workers = {
         name             = "custom-workers-snet"
@@ -231,8 +349,9 @@ run "file_share_resource_group_is_null_when_disabled" {
   command = plan
 
   variables {
-    prefix            = "test"
-    create_file_share = true
+    prefix                 = "test"
+    create_storage_account = false
+    create_file_share      = true
   }
 
   assert {
@@ -360,16 +479,18 @@ run "graph_propagation_delay_can_be_overridden" {
   }
 }
 
-run "admin_vm_bootstrap_is_opt_in" {
+run "admin_vm_bootstrap_can_be_disabled" {
   command = plan
 
   variables {
-    prefix = "test"
+    prefix                       = "test"
+    bootstrap_admin_vm           = false
+    install_admin_vm_dns_toolkit = false
   }
 
   assert {
     condition     = !output.admin_vm_bootstrap_enabled
-    error_message = "Admin VM bootstrap must remain disabled by default."
+    error_message = "Admin VM bootstrap must remain optional."
   }
 }
 
@@ -394,22 +515,24 @@ run "admin_vm_bootstrap_requires_admin_vm" {
 
   variables {
     prefix             = "test"
+    create_admin_vm    = false
     bootstrap_admin_vm = true
   }
 
   expect_failures = [var.bootstrap_admin_vm]
 }
 
-run "admin_vm_dns_toolkit_is_opt_in" {
+run "admin_vm_dns_toolkit_can_be_disabled" {
   command = plan
 
   variables {
-    prefix = "test"
+    prefix                       = "test"
+    install_admin_vm_dns_toolkit = false
   }
 
   assert {
     condition     = !output.admin_vm_dns_toolkit_enabled
-    error_message = "The Azure DNS toolkit must remain disabled by default."
+    error_message = "The Azure DNS toolkit must remain optional."
   }
 }
 
@@ -435,6 +558,7 @@ run "admin_vm_dns_toolkit_requires_bootstrap" {
 
   variables {
     prefix                       = "test"
+    bootstrap_admin_vm           = false
     install_admin_vm_dns_toolkit = true
   }
 

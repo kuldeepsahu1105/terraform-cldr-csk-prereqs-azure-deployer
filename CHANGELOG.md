@@ -2,6 +2,19 @@
 
 Notable changes are grouped by date; this repository has no tagged releases yet.
 
+## Unreleased
+
+### Changed
+
+- The default profile now includes a public-facing subnet, NAT Gateway, public
+  admin VM with bootstrap and DNS tooling, blob storage, Premium NFS share, and
+  public/private DNS zones. Review the Cloudera VPN source CIDRs and supply
+  owned DNS names before planning. The admin SSH key is generated in a
+  prefix-named mode-0600 PEM file unless an existing public key is provided.
+  These resources incur charges; review
+  exposure, associations and the plan for existing deployments. Explicit
+  tfvars continue to override the defaults.
+
 ## 2026-12-01
 
 ### Added

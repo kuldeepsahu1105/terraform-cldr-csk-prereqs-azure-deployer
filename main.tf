@@ -30,6 +30,21 @@ locals {
   resource_group = var.create_resource_group ? azurerm_resource_group.this[0] : data.azurerm_resource_group.existing[0]
 }
 
+resource "tls_private_key" "admin" {
+  count = var.create_admin_vm && var.admin_ssh_public_key == "" ? 1 : 0
+
+  algorithm = "RSA"
+  rsa_bits  = 4096
+}
+
+resource "local_sensitive_file" "admin_ssh_key" {
+  count = var.create_admin_vm && var.admin_ssh_public_key == "" ? 1 : 0
+
+  filename        = "${path.root}/${var.prefix}-azure-bastion-ssh-key.pem"
+  content         = tls_private_key.admin[0].private_key_pem
+  file_permission = "0600"
+}
+
 module "network" {
   source = "./modules/network"
 
@@ -67,7 +82,7 @@ module "admin" {
   admin_vm_subnet_id           = lookup(module.network.all_subnet_ids, var.admin_vm_subnet_key, "")
   admin_vm_size                = var.admin_vm_size
   admin_username               = var.admin_username
-  admin_ssh_public_key         = var.admin_ssh_public_key
+  admin_ssh_public_key         = var.admin_ssh_public_key != "" ? var.admin_ssh_public_key : (var.create_admin_vm ? tls_private_key.admin[0].public_key_openssh : "")
   create_admin_public_ip       = var.admin_vm_public_ip
   tags                         = local.common_tags
 }
