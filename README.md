@@ -18,6 +18,7 @@ The default deployment creates a private resource group/VNet with two private su
 - [Azure DNS and Caddy toolkit](#azure-dns-and-caddy-toolkit)
 - [Route 53 DNS access](#route-53-dns-access)
 - [CCF Azure prerequisites runbook](docs/ccf-azure-prerequisites-runbook.md)
+- [Changelog](CHANGELOG.md)
 - [Development](#development)
 
 ## Architecture at a glance

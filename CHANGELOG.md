@@ -1,0 +1,50 @@
+# Changelog
+
+Notable changes are grouped by date; this repository has no tagged releases yet.
+
+## 2026-12-01
+
+### Added
+
+- Optional Premium Azure Files NFS share with a private endpoint and private DNS
+  for Cloudera Cloud Factory shared storage.
+- Azure prerequisites runbook covering Terraform, Azure portal, and Azure CLI
+  provisioning.
+- Azure DNS role assignments, Route 53 record synchronization, and AWS CLI v2
+  installation for the admin VM.
+
+### Changed
+
+- The default workload identity role changed from subscription-scoped `Owner`
+  to `Contributor`, alongside `Storage Blob Data Contributor`. Existing
+  deployments should review the resulting role-assignment changes before apply.
+- At least two private and/or public subnet entries are required.
+
+## 2026-11-13
+
+### Added
+
+- Opt-in admin VM bootstrap and Azure DNS/Caddy toolkit.
+- Offline Azure cost reports and expanded cost estimate coverage.
+- File-share resource group output and CI coverage for cost reports.
+
+### Changed
+
+- Hardened Azure DNS synchronization preflight and used the configured admin
+  account during bootstrap.
+
+## 2026-10-28
+
+- Added portable Grafana dashboard validation.
+
+## 2026-10-27
+
+- Added Azure block blob data-plane permissions for the workload identity.
+
+## 2026-10-20 to 2026-10-25
+
+- Created the Azure CSK, CCF, and AWC prerequisites Terraform deployer.
+- Added default workload identity creation and credential handoff, Azure CLI
+  authentication, Entra application ownership, and propagation handling.
+- Added configuration and secret-export guidance and rejected placeholder
+  Azure account IDs.
