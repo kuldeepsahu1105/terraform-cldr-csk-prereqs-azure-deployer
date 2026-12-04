@@ -237,7 +237,22 @@ One validated lowercase `prefix` drives all default names and the `Prefix`/`Depl
 | Local artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
 | Generated SSH private key | `<prefix>-azure-bastion-ssh-key.pem` in the Terraform execution directory |
 
-Public and private application zones default to `ccfazure.<prefix>.<base_dns_domain>`; set `base_dns_domain` to an owned domain, or supply explicit `public_dns_zone_name` and `private_dns_zone_names` overrides. Set either `create_public_dns_zone` or `create_private_dns_zones` to false to opt out independently. Private DNS link names use `<prefix>-<zone-hash>-link`. The `resource_names` output reports effective names.
+Public and private application zones default to `<prefix>.<base_dns_domain>`; set `base_dns_domain` to an owned domain, or supply explicit `public_dns_zone_name` and `private_dns_zone_names` overrides. Set either `create_public_dns_zone` or `create_private_dns_zones` to false to opt out independently. Private DNS link names use `<prefix>-<zone-hash>-link`. The `resource_names` output reports effective names.
+
+**DNS migration:** Existing deployments that used the former derived name
+`ccfazure.<prefix>.<base_dns_domain>` must explicitly set
+`public_dns_zone_name` and `private_dns_zone_names` to their existing zone
+names before planning to preserve them. Otherwise Terraform plans to replace
+the public zone and remove the old private zone and link while creating new
+ones. This can delete records and interrupt resolution; delegation, downstream
+references, DNS permissions, and consumers also need review. Back up state and
+DNS records and plan a deliberate migration before applying any replacement.
+Explicit existing overrides remain unchanged.
+
+Using the same prefix and domain across cloud providers creates the same public
+child name and collides at the parent NS delegation. Use distinct prefixes or
+coordinate shared DNS ownership and delegation; do not independently manage
+the same delegation from multiple Terraform states.
 
 The private zone is authoritative within the linked VNet: it does not fall back to the public zone for missing records. Populate private records deliberately. Default-on zones and changes to their names may create or replace billable resources on existing deployments; review the plan before applying. Terraform owns the zones and VNet links, and destroy removes them and their records. Do not create a zone or delegation over existing DNS managed elsewhere without an explicit ownership migration.
 

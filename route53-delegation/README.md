@@ -15,7 +15,7 @@ provide the following non-secret values in a local, untracked variable file:
 aws_region         = "us-east-1"
 aws_account_id     = "123456789012"
 parent_zone_id     = "Z123456"
-child_zone_name    = "ccfazure.test.example.com"
+child_zone_name    = "test.example.com"
 child_name_servers = ["ns1.example.net", "ns2.example.net"]
 ```
 

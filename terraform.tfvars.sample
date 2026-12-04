@@ -53,7 +53,7 @@ admin_source_cidrs = [
 ]
 
 # Application zones default on: set your owned domain before planning.
-# base_dns_domain = "example.com" # produces ccfazure.cskdev.example.com
+# base_dns_domain = "example.com" # produces cskdev.example.com
 # Explicit zone names override the derived name. Disable either flag to opt out.
 # Delegation is a separate, optional operation.
 create_storage_account   = true

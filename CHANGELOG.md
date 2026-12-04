@@ -6,8 +6,10 @@ Notable changes are grouped by date; this repository has no tagged releases yet.
 
 ### Changed
 
-- Application public and private DNS zones are disabled by default; NFS private
-  endpoint DNS integration remains enabled with the NFS share.
+- Application public and private DNS zones remain enabled by default, but their
+  derived name is now `<prefix>.<base_dns_domain>`. Existing deployments can
+  preserve their previous names with explicit zone-name overrides; otherwise
+  review the destructive replacement and DNS migration before applying.
 - Default resource group and network resource names use `<prefix>-awc-*`.
   The sample private subnet keys are now `private-1` and `private-2`. Existing
   deployments can see resource replacement and changed subnet state addresses;

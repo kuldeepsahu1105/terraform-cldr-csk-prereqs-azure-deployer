@@ -528,19 +528,21 @@ variable "storage_allowed_subnet_keys" {
 
 variable "base_dns_domain" {
   type        = string
-  description = "Owned base domain for default application DNS zones: ccfazure.<prefix>.<base_dns_domain>."
+  description = "Owned base domain for default application DNS zones: <prefix>.<base_dns_domain>."
   default     = ""
 
   validation {
     condition = (
       (var.base_dns_domain == "" || (
-        length(var.base_dns_domain) <= 227 &&
+        length(var.base_dns_domain) <= 253 &&
         can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.base_dns_domain))
       )) &&
       (!(var.create_public_dns_zone && var.public_dns_zone_name == "") &&
-      !(var.create_private_dns_zones && length(var.private_dns_zone_names) == 0) || var.base_dns_domain != "")
+        !(var.create_private_dns_zones && length(var.private_dns_zone_names) == 0) || (
+          var.base_dns_domain != "" && length("${var.prefix}.${var.base_dns_domain}") <= 253
+      ))
     )
-    error_message = "Set base_dns_domain to an owned lowercase DNS domain when an enabled zone has no explicit name; it must be a valid domain of at most 227 characters."
+    error_message = "Set base_dns_domain to an owned lowercase DNS domain when an enabled zone has no explicit name; the derived <prefix>.<base_dns_domain> must be at most 253 characters."
   }
 }
 

@@ -2,7 +2,7 @@ locals {
   resource_group_name       = var.resource_group_name != "" ? var.resource_group_name : "${var.prefix}-awc-rg"
   effective_subscription_id = data.azurerm_client_config.current.subscription_id
   effective_tenant_id       = data.azurerm_client_config.current.tenant_id
-  default_dns_zone_name     = "ccfazure.${var.prefix}.${var.base_dns_domain}"
+  default_dns_zone_name     = "${var.prefix}.${var.base_dns_domain}"
   public_dns_zone_name      = var.public_dns_zone_name != "" ? var.public_dns_zone_name : local.default_dns_zone_name
   private_dns_zone_names    = length(var.private_dns_zone_names) > 0 ? var.private_dns_zone_names : toset([local.default_dns_zone_name])
   common_tags = merge({

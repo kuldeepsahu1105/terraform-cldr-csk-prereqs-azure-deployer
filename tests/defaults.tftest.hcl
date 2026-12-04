@@ -59,12 +59,12 @@ run "azure_cli_auth_requires_no_app_credentials" {
       output.storage_nfs_file_share_name == "test-ccf-data" &&
       output.admin_vm_bootstrap_enabled &&
       output.admin_vm_dns_toolkit_enabled &&
-      output.public_dns_zone_name == "ccfazure.test.example.com" &&
-      contains(keys(output.private_dns_zone_ids), "ccfazure.test.example.com") &&
-      output.resource_names.dns.public_zone == "ccfazure.test.example.com" &&
-      contains(keys(output.resource_names.dns.private_vnet_links), "ccfazure.test.example.com") &&
-      contains(keys(local.dns_private_zone_scopes), "managed:ccfazure.test.example.com") &&
-      contains(keys(local.dns_public_zone_scopes), "managed:ccfazure.test.example.com")
+      output.public_dns_zone_name == "test.example.com" &&
+      contains(keys(output.private_dns_zone_ids), "test.example.com") &&
+      output.resource_names.dns.public_zone == "test.example.com" &&
+      contains(keys(output.resource_names.dns.private_vnet_links), "test.example.com") &&
+      contains(keys(local.dns_private_zone_scopes), "managed:test.example.com") &&
+      contains(keys(local.dns_public_zone_scopes), "managed:test.example.com")
     )
     error_message = "The default deployment must include networking, storage, a bootstrapped admin VM and VNet-linked application DNS zones."
   }
@@ -125,6 +125,25 @@ run "application_dns_can_be_enabled" {
   }
 }
 
+run "legacy_zone_names_remain_explicitly_configurable" {
+  command = plan
+
+  variables {
+    prefix                 = "test"
+    base_dns_domain        = ""
+    public_dns_zone_name   = "ccfazure.test.example.com"
+    private_dns_zone_names = ["ccfazure.test.example.com"]
+  }
+
+  assert {
+    condition = (
+      output.public_dns_zone_name == "ccfazure.test.example.com" &&
+      contains(keys(output.private_dns_zone_ids), "ccfazure.test.example.com")
+    )
+    error_message = "Explicit legacy zone names must remain unchanged."
+  }
+}
+
 run "dns_flags_are_independent" {
   command = plan
 
@@ -139,7 +158,7 @@ run "dns_flags_are_independent" {
       output.public_dns_zone_name == null &&
       output.public_dns_zone_id == null &&
       length(output.public_dns_name_servers) == 0 &&
-      contains(keys(output.private_dns_zone_ids), "ccfazure.test.example.com") &&
+      contains(keys(output.private_dns_zone_ids), "test.example.com") &&
       length(local.dns_public_zone_scopes) == 0
     )
     error_message = "Disabling public DNS must leave the derived private zone and its permissions intact."
@@ -156,7 +175,7 @@ run "public_dns_works_without_private_dns" {
 
   assert {
     condition = (
-      output.public_dns_zone_name == "ccfazure.test.example.com" &&
+      output.public_dns_zone_name == "test.example.com" &&
       length(output.private_dns_zone_ids) == 0 &&
       length(local.dns_private_zone_scopes) == 0
     )
@@ -169,6 +188,27 @@ run "invalid_base_domain_is_rejected" {
   variables {
     prefix          = "test"
     base_dns_domain = "invalid..example"
+  }
+  expect_failures = [var.base_dns_domain]
+}
+
+run "derived_zone_name_accepts_maximum_length" {
+  command = plan
+  variables {
+    prefix          = "test"
+    base_dns_domain = join(".", [for n in [63, 63, 63, 56] : join("", [for i in range(n) : "a"])])
+  }
+  assert {
+    condition     = length(output.public_dns_zone_name) == 253 && contains(keys(output.private_dns_zone_ids), output.public_dns_zone_name)
+    error_message = "A 253-character derived zone name must be accepted for both zones."
+  }
+}
+
+run "derived_zone_name_rejects_excess_length" {
+  command = plan
+  variables {
+    prefix          = "test"
+    base_dns_domain = join(".", [for n in [63, 63, 63, 57] : join("", [for i in range(n) : "a"])])
   }
   expect_failures = [var.base_dns_domain]
 }
