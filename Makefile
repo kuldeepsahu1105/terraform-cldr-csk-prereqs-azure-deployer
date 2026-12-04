@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check init validate dashboard-test bootstrap-test dns-test test check docs cost-report test-cost-report
+.PHONY: fmt fmt-check init validate dashboard-test bootstrap-test dns-test route53-test test check docs cost-report test-cost-report
 
 PYTHON ?= python3
 PREFIX ?=
@@ -28,6 +28,11 @@ bootstrap-test:
 dns-test:
 	bash tests/ccf-dns-azure.sh
 	bash tests/ccf-dns-route53.sh
+
+route53-test:
+	terraform -chdir=route53-delegation init -backend=false -input=false
+	terraform -chdir=route53-delegation validate
+	terraform -chdir=route53-delegation test
 
 test: dashboard-test bootstrap-test dns-test test-cost-report
 	terraform test

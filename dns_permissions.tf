@@ -1,12 +1,12 @@
 locals {
   dns_public_zone_scopes = merge(
-    var.create_public_dns_zone ? { "managed:${var.public_dns_zone_name}" = module.dns.public_zone_id } : {},
+    var.create_public_dns_zone ? { "managed:${local.public_dns_zone_name}" = module.dns.public_zone_id } : {},
     { for id in var.dns_public_zone_resource_ids : "existing:${id}" => id },
   )
 
   dns_private_zone_scopes = merge(
     var.create_private_dns_zones ? {
-      for name in var.private_dns_zone_names : "managed:${name}" => module.dns.private_zone_ids[name]
+      for name in local.private_dns_zone_names : "managed:${name}" => module.dns.private_zone_ids[name]
     } : {},
     { for id in var.dns_private_zone_resource_ids : "existing:${id}" => id },
   )

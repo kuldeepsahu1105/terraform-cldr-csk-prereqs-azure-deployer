@@ -89,6 +89,11 @@ variable "admin_source_cidrs" {
   type = list(string)
 }
 
+variable "public_ingress_cidrs" {
+  type    = list(string)
+  default = []
+}
+
 variable "tags" {
   type = map(string)
 }

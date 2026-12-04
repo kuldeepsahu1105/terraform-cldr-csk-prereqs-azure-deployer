@@ -143,6 +143,27 @@ resource "azurerm_network_security_group" "public" {
       destination_address_prefix = "*"
     }
   }
+
+  dynamic "security_rule" {
+    for_each = {
+      for family, cidrs in {
+        IPv4 = [for cidr in var.public_ingress_cidrs : cidr if !strcontains(cidr, ":")]
+        IPv6 = [for cidr in var.public_ingress_cidrs : cidr if strcontains(cidr, ":")]
+      } : family => cidrs if length(cidrs) > 0
+    }
+
+    content {
+      name                       = "AllowPublicIngress${security_rule.key}"
+      priority                   = security_rule.key == "IPv4" ? 120 : 130
+      direction                  = "Inbound"
+      access                     = "Allow"
+      protocol                   = "*"
+      source_port_range          = "*"
+      destination_port_range     = "*"
+      source_address_prefixes    = security_rule.value
+      destination_address_prefix = "*"
+    }
+  }
 }
 
 resource "azurerm_subnet_network_security_group_association" "private" {

@@ -2,6 +2,9 @@ locals {
   resource_group_name       = var.resource_group_name != "" ? var.resource_group_name : "${var.prefix}-awc-rg"
   effective_subscription_id = data.azurerm_client_config.current.subscription_id
   effective_tenant_id       = data.azurerm_client_config.current.tenant_id
+  default_dns_zone_name     = "ccfazure.${var.prefix}.${var.base_dns_domain}"
+  public_dns_zone_name      = var.public_dns_zone_name != "" ? var.public_dns_zone_name : local.default_dns_zone_name
+  private_dns_zone_names    = length(var.private_dns_zone_names) > 0 ? var.private_dns_zone_names : toset([local.default_dns_zone_name])
   common_tags = merge({
     ManagedBy   = "Terraform"
     Owner       = var.owner
@@ -62,6 +65,7 @@ module "network" {
   nat_gateway_idle_timeout          = var.nat_gateway_idle_timeout_minutes
   manage_nsg_associations           = var.manage_subnet_nsg_associations
   private_inbound_rules             = var.private_inbound_rules
+  public_ingress_cidrs              = var.public_ingress_cidrs
   create_azure_bastion_subnet       = var.create_azure_bastion
   azure_bastion_subnet_cidr         = var.azure_bastion_subnet_cidr
   admin_source_cidrs                = var.admin_source_cidrs
@@ -126,9 +130,9 @@ module "dns" {
   resource_group_name             = local.resource_group.name
   vnet_id                         = module.network.vnet_id
   create_private_zones            = var.create_private_dns_zones
-  private_zone_names              = var.private_dns_zone_names
+  private_zone_names              = local.private_dns_zone_names
   create_public_zone              = var.create_public_dns_zone
-  public_zone_name                = var.public_dns_zone_name
+  public_zone_name                = local.public_dns_zone_name
   create_parent_delegation        = var.create_parent_dns_delegation
   parent_zone_name                = var.parent_dns_zone_name
   parent_zone_resource_group_name = var.parent_dns_resource_group_name

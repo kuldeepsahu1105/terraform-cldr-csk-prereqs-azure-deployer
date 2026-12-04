@@ -1,31 +1,31 @@
 mock_provider "azurerm" {}
 
+variables {
+  prefix                            = "test"
+  location                          = "eastus"
+  resource_group_name               = "test-rg"
+  create_vnet                       = true
+  vnet_name                         = ""
+  existing_vnet_name                = ""
+  existing_vnet_resource_group_name = ""
+  vnet_address_space                = ["10.42.0.0/16"]
+  private_subnets                   = { private-1 = { address_prefixes = ["10.42.1.0/24"] } }
+  public_subnets                    = { public-1 = { address_prefixes = ["10.42.0.0/24"] } }
+  enable_nat_gateway                = true
+  nat_gateway_idle_timeout          = 10
+  manage_nsg_associations           = true
+  private_inbound_rules             = []
+  create_azure_bastion_subnet       = false
+  azure_bastion_subnet_cidr         = "10.42.250.0/26"
+  admin_source_cidrs                = ["192.0.2.1/32"]
+  tags                              = {}
+}
+
 run "public_admin_rules_restrict_ssh_and_https" {
   command = plan
 
   module {
     source = "./modules/network"
-  }
-
-  variables {
-    prefix                            = "test"
-    location                          = "eastus"
-    resource_group_name               = "test-rg"
-    create_vnet                       = true
-    vnet_name                         = ""
-    existing_vnet_name                = ""
-    existing_vnet_resource_group_name = ""
-    vnet_address_space                = ["10.42.0.0/16"]
-    private_subnets                   = { private-1 = { address_prefixes = ["10.42.1.0/24"] } }
-    public_subnets                    = { public-1 = { address_prefixes = ["10.42.0.0/24"] } }
-    enable_nat_gateway                = true
-    nat_gateway_idle_timeout          = 10
-    manage_nsg_associations           = true
-    private_inbound_rules             = []
-    create_azure_bastion_subnet       = false
-    azure_bastion_subnet_cidr         = "10.42.250.0/26"
-    admin_source_cidrs                = ["192.0.2.1/32"]
-    tags                              = {}
   }
 
   assert {
@@ -41,6 +41,11 @@ run "public_admin_rules_restrict_ssh_and_https" {
   }
 
   assert {
+    condition     = length(azurerm_network_security_group.public[0].security_rule) == 2
+    error_message = "Empty public ingress CIDRs must not add an all-protocol rule."
+  }
+
+  assert {
     condition = (
       azurerm_virtual_network.this[0].name == "test-awc-vnet" &&
       azurerm_subnet.private["private-1"].name == "test-awc-private-1-snet" &&
@@ -50,5 +55,50 @@ run "public_admin_rules_restrict_ssh_and_https" {
       output.resource_names.private_subnets["private-1"] == azurerm_subnet.private["private-1"].name
     )
     error_message = "Created network resources and their reported names must use the AWC prefix."
+  }
+}
+
+run "public_ingress_restricts_ipv4_and_ipv6" {
+  command = plan
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    public_ingress_cidrs = ["192.0.2.0/24", "2001:db8:1::/48"]
+  }
+
+  assert {
+    condition = alltrue([
+      for spec in [
+        { name = "AllowPublicIngressIPv4", cidrs = toset(["192.0.2.0/24"]), priority = 120 },
+        { name = "AllowPublicIngressIPv6", cidrs = toset(["2001:db8:1::/48"]), priority = 130 }
+        ] : length([
+          for rule in azurerm_network_security_group.public[0].security_rule : rule
+          if rule.name == spec.name && rule.priority == spec.priority &&
+          rule.direction == "Inbound" && rule.access == "Allow" && rule.protocol == "*" &&
+          rule.source_port_range == "*" && rule.destination_port_range == "*" &&
+          rule.source_address_prefixes == spec.cidrs && rule.destination_address_prefix == "*"
+      ]) == 1
+    ]) && length(azurerm_network_security_group.public[0].security_rule) == 4
+    error_message = "Ingress must allow every IP protocol and port only from the exact configured IPv4 and IPv6 CIDRs, without changing admin rules."
+  }
+}
+
+run "public_ingress_works_with_unmanaged_associations" {
+  command = plan
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    public_ingress_cidrs    = ["192.0.2.0/24"]
+    manage_nsg_associations = false
+  }
+  assert {
+    condition = (
+      length(azurerm_subnet_network_security_group_association.public) == 0 &&
+      length([for rule in azurerm_network_security_group.public[0].security_rule : rule if rule.name == "AllowPublicIngressIPv4"]) == 1 &&
+      length([for rule in azurerm_network_security_group.public[0].security_rule : rule if rule.name == "AllowPublicIngressIPv6"]) == 0
+    )
+    error_message = "Adding IPv4 ingress must not take ownership of disabled NSG associations or add an IPv6 rule."
   }
 }

@@ -42,6 +42,7 @@ locals {
     }
     dns = {
       public_zone_id      = module.dns.public_zone_id
+      public_zone_name    = var.create_public_dns_zone ? local.public_dns_zone_name : null
       public_name_servers = module.dns.public_zone_name_servers
       private_zone_ids    = module.dns.private_zone_ids
     }
@@ -120,7 +121,7 @@ resource "local_file" "cost_report" {
   - Storage account: ${var.create_storage_account ? "enabled (capacity, operations, and egress vary by use)" : "disabled"}
   - Premium NFS Azure Files: ${var.create_nfs_file_share ? "enabled (premium provisioned capacity, private endpoint, and DNS zone/link)" : "disabled"}
   - Public DNS zone: ${var.create_public_dns_zone ? "enabled (zone and query charges)" : "disabled"}
-  - Private DNS zones: ${var.create_private_dns_zones ? "enabled (${length(var.private_dns_zone_names)} zones; zone and query charges)" : "disabled"}
+  - Private DNS zones: ${var.create_private_dns_zones ? "enabled (${length(local.private_dns_zone_names)} zones; zone and query charges)" : "disabled"}
 
   This is an assumptions report, not a quote. Azure retail prices vary by region,
   currency, agreement, redundancy, usage, and date. Review the generated plan in

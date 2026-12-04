@@ -2,7 +2,7 @@
 
 Production-oriented Terraform for the Microsoft Azure infrastructure needed before deploying Cloudera CSK, self-managed CCF, and AWC. It is the Azure peer to the AWS prerequisites deployer, using Azure-native networking, identity, DNS, storage, and administration resources.
 
-The default deployment includes a VNet with two private subnets and one public-facing subnet, NSGs, NAT Gateway, a public admin VM with bootstrap tools, blob storage, a Premium NFS Azure Files share with private endpoint and private DNS integration, and an Entra workload identity with subscription-scoped `Contributor` and `Storage Blob Data Contributor`. Application public/private DNS zones, Azure Bastion and hosted CCF registration remain optional.
+The default deployment includes a VNet with two private subnets and one public-facing subnet, NSGs, NAT Gateway, a public admin VM with bootstrap tools, blob storage, a Premium NFS Azure Files share with private endpoint and private DNS integration, public and VNet-linked private application DNS zones, and an Entra workload identity with subscription-scoped `Contributor` and `Storage Blob Data Contributor`. Azure Bastion and hosted CCF registration remain optional.
 
 **Before planning:** review the default Cloudera VPN source CIDRs in `terraform.tfvars.dev`. Terraform generates a 4096-bit RSA SSH key unless you supply a public key. The default VM, public IPs, NAT Gateway, Premium NFS provisioned capacity, storage and DNS incur charges. Existing installations must review their plan carefully: updated defaults can create resources, change network associations, and alter exposure. Existing tfvars values override new defaults.
 
@@ -83,7 +83,7 @@ Prerequisites:
 - Azure CLI with an authenticated account (`az login`)
 - An active Azure subscription
 - The signed-in user must have sufficient Azure RBAC and Microsoft Graph/Entra permission to create the default resources, application, service principal, password, and role assignment
-- Reviewed admin source CIDRs; optional application DNS zones require owned names and DNS custom-role and role-assignment permissions
+- Reviewed admin source CIDRs; application DNS requires an owned base domain and DNS custom-role and role-assignment permissions
 
 Default interactive authentication requires no deployment app ID or secret:
 
@@ -211,6 +211,16 @@ VPN gateway CIDRs; override `admin_source_cidrs` for your environment. It does
 not permit public HTTP/80. Arrange additional approved rules if certificate
 validation or application access needs them.
 
+Set `public_ingress_cidrs` to an explicit list of approved IPv4 and/or IPv6
+CIDRs to add inbound rules allowing **all IP protocols and all ports** to
+every subnet using the managed public NSG, including SSH, HTTP, HTTPS and
+Kubernetes NLB ports. This is broader than `admin_source_cidrs`; only supply
+trusted ranges, and note that a `/0` grants access from all addresses of that
+IP family. The default empty list adds no rule. NIC NSGs and other network
+controls still apply. Existing NSG associations are unchanged: if
+`manage_subnet_nsg_associations = false`, arrange approved associations
+separately or the new rules may not apply to the subnets.
+
 ## Prefix-driven naming
 
 One validated lowercase `prefix` drives all default names and the `Prefix`/`Deployment` tags. Explicit name variables and subnet `name` fields remain authoritative.
@@ -227,7 +237,9 @@ One validated lowercase `prefix` drives all default names and the `Prefix`/`Depl
 | Local artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
 | Generated SSH private key | `<prefix>-azure-bastion-ssh-key.pem` in the Terraform execution directory |
 
-Private DNS link names use `<prefix>-<zone-hash>-link`; public/private DNS zone names are explicit because they are externally delegated names. The `resource_names` output reports the effective names for created resources and artifacts.
+Public and private application zones default to `ccfazure.<prefix>.<base_dns_domain>`; set `base_dns_domain` to an owned domain, or supply explicit `public_dns_zone_name` and `private_dns_zone_names` overrides. Set either `create_public_dns_zone` or `create_private_dns_zones` to false to opt out independently. Private DNS link names use `<prefix>-<zone-hash>-link`. The `resource_names` output reports effective names.
+
+The private zone is authoritative within the linked VNet: it does not fall back to the public zone for missing records. Populate private records deliberately. Default-on zones and changes to their names may create or replace billable resources on existing deployments; review the plan before applying. Terraform owns the zones and VNet links, and destroy removes them and their records. Do not create a zone or delegation over existing DNS managed elsewhere without an explicit ownership migration.
 
 When an Azure Files share is created, `storage_file_share_resource_group_name` and the prerequisites JSON's `storage.file_share_resource_group_name` identify its storage account's resource group. Both are null when no share is created.
 
@@ -369,6 +381,11 @@ records. The toolkit also includes a separate Route 53 A-record sync command
 for explicitly named AWS zones.
 
 ## Route 53 DNS access
+
+Optional NS delegation into an existing AWS public parent is a separate Terraform
+root in [`route53-delegation`](route53-delegation/README.md), disabled unless
+explicitly run with an AWS account, parent zone and Azure outputs. It does not
+run as part of the Azure root.
 
 The admin VM bootstrap installs AWS CLI v2. `scripts/ccf-dns/sync-route53-records.sh`
 can synchronize the same CCF A-record inventory in an AWS hosted zone. Pass the

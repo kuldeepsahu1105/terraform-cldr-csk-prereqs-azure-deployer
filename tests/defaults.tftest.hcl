@@ -25,6 +25,7 @@ mock_provider "tls" {}
 variables {
   admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXvYtHqlCP+JZDOm4XYxCso0lz8V1cShlNnmzLVF6qA test"
   admin_source_cidrs   = ["192.0.2.1/32"]
+  base_dns_domain      = "example.com"
 }
 
 run "azure_cli_auth_requires_no_app_credentials" {
@@ -58,10 +59,14 @@ run "azure_cli_auth_requires_no_app_credentials" {
       output.storage_nfs_file_share_name == "test-ccf-data" &&
       output.admin_vm_bootstrap_enabled &&
       output.admin_vm_dns_toolkit_enabled &&
-      output.public_dns_zone_id == null &&
-      length(output.private_dns_zone_ids) == 0
+      output.public_dns_zone_name == "ccfazure.test.example.com" &&
+      contains(keys(output.private_dns_zone_ids), "ccfazure.test.example.com") &&
+      output.resource_names.dns.public_zone == "ccfazure.test.example.com" &&
+      contains(keys(output.resource_names.dns.private_vnet_links), "ccfazure.test.example.com") &&
+      contains(keys(local.dns_private_zone_scopes), "managed:ccfazure.test.example.com") &&
+      contains(keys(local.dns_public_zone_scopes), "managed:ccfazure.test.example.com")
     )
-    error_message = "The default deployment must include public/private networking, NAT, blob and NFS storage, and a bootstrapped admin VM."
+    error_message = "The default deployment must include networking, storage, a bootstrapped admin VM and VNet-linked application DNS zones."
   }
 }
 
@@ -93,12 +98,12 @@ run "full_defaults_require_operator_inputs" {
     private_dns_zone_names   = []
     create_public_dns_zone   = true
     create_private_dns_zones = true
+    base_dns_domain          = ""
   }
 
   expect_failures = [
     var.admin_source_cidrs,
-    var.public_dns_zone_name,
-    var.create_private_dns_zones,
+    var.base_dns_domain,
   ]
 }
 
@@ -111,12 +116,84 @@ run "application_dns_can_be_enabled" {
     public_dns_zone_name     = "test.example.com"
     create_private_dns_zones = true
     private_dns_zone_names   = ["test.example.com"]
+    base_dns_domain          = ""
   }
 
   assert {
-    condition     = contains(keys(output.private_dns_zone_ids), "test.example.com")
+    condition     = contains(keys(output.private_dns_zone_ids), "test.example.com") && output.public_dns_zone_name == "test.example.com"
     error_message = "Explicitly enabled application DNS must create the requested private zone."
   }
+}
+
+run "dns_flags_are_independent" {
+  command = plan
+
+  variables {
+    prefix                   = "test"
+    create_public_dns_zone   = false
+    create_private_dns_zones = true
+  }
+
+  assert {
+    condition = (
+      output.public_dns_zone_name == null &&
+      output.public_dns_zone_id == null &&
+      length(output.public_dns_name_servers) == 0 &&
+      contains(keys(output.private_dns_zone_ids), "ccfazure.test.example.com") &&
+      length(local.dns_public_zone_scopes) == 0
+    )
+    error_message = "Disabling public DNS must leave the derived private zone and its permissions intact."
+  }
+}
+
+run "public_dns_works_without_private_dns" {
+  command = plan
+
+  variables {
+    prefix                   = "test"
+    create_private_dns_zones = false
+  }
+
+  assert {
+    condition = (
+      output.public_dns_zone_name == "ccfazure.test.example.com" &&
+      length(output.private_dns_zone_ids) == 0 &&
+      length(local.dns_private_zone_scopes) == 0
+    )
+    error_message = "Disabling private DNS must leave the derived public zone and its permissions intact."
+  }
+}
+
+run "invalid_base_domain_is_rejected" {
+  command = plan
+  variables {
+    prefix          = "test"
+    base_dns_domain = "invalid..example"
+  }
+  expect_failures = [var.base_dns_domain]
+}
+
+run "invalid_public_ingress_cidr_is_rejected" {
+  command = plan
+  variables {
+    prefix               = "test"
+    public_ingress_cidrs = ["not-a-cidr"]
+  }
+  expect_failures = [var.public_ingress_cidrs]
+}
+
+run "public_ingress_requires_public_subnet" {
+  command = plan
+  variables {
+    prefix                       = "test"
+    public_ingress_cidrs         = ["192.0.2.0/24"]
+    public_subnets               = {}
+    create_admin_vm              = false
+    admin_vm_public_ip           = false
+    bootstrap_admin_vm           = false
+    install_admin_vm_dns_toolkit = false
+  }
+  expect_failures = [var.public_ingress_cidrs]
 }
 
 run "admin_key_is_generated_by_default" {
@@ -179,6 +256,7 @@ run "full_defaults_can_be_disabled" {
     admin_source_cidrs           = []
     public_dns_zone_name         = ""
     private_dns_zone_names       = []
+    base_dns_domain              = ""
   }
 
   assert {
@@ -188,7 +266,9 @@ run "full_defaults_can_be_disabled" {
       output.storage_account_id == null &&
       output.storage_nfs_file_share_name == null &&
       output.public_dns_zone_id == null &&
+      output.public_dns_zone_name == null &&
       length(output.private_dns_zone_ids) == 0 &&
+      length(output.resource_names.dns.private_vnet_links) == 0 &&
       !output.admin_vm_bootstrap_enabled
     )
     error_message = "The expanded defaults must remain explicitly optional."

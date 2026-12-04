@@ -110,13 +110,16 @@ will use.
    nfs_file_share_quota_gb          = 100
    ```
 
-   Review `admin_source_cidrs`. If enabling application DNS zones, supply
-   `public_dns_zone_name` and `private_dns_zone_names`. Leaving
+   Review `admin_source_cidrs`. Set `base_dns_domain` to an owned domain for
+   the default application DNS zones, or explicitly provide both zone names.
+   Leaving
    `admin_ssh_public_key` empty generates a private PEM in the execution
    directory; protect that file and Terraform state.
    The default profile includes a public jump VM, blob storage, and
    a billable NAT Gateway and Premium NFS share. Review the full plan and costs.
-   The public subnet NSG permits SSH and HTTPS only from the configured CIDRs.
+   The public subnet NSG permits SSH and HTTPS from `admin_source_cidrs` by
+   default; the optional `public_ingress_cidrs` setting allows all IP protocols
+   and ports from its own explicitly configured ranges.
 
    This feature creates a dedicated Premium `FileStorage` account using
    `Premium_LRS`, an NFS share, a private endpoint, and the

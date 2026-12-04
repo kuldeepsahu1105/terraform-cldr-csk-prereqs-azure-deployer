@@ -13,7 +13,7 @@ output "public_zone_name_servers" {
 output "resource_names" {
   value = {
     private_vnet_links = {
-      for zone_name in var.private_zone_names :
+      for zone_name in(var.create_private_zones ? var.private_zone_names : toset([])) :
       zone_name => "${var.prefix}-${substr(md5(zone_name), 0, 8)}-link"
     }
     public_zone     = var.create_public_zone ? var.public_zone_name : null

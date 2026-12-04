@@ -75,8 +75,8 @@ OIDC/federation requires platform/provider-specific setup; selecting
 
 - [ ] **Required input:** set `prefix` (4-16 lowercase letters/digits/hyphens,
   starting with a letter and ending with a letter/digit). It is the only root
-  variable without a Terraform default. Application DNS zones are optional and
-  require valid names when enabled. Review the Cloudera VPN `admin_source_cidrs`
+  variable without a Terraform default. Set `base_dns_domain` to an owned domain
+  for default-on application DNS, or explicitly name each enabled zone. Review the Cloudera VPN `admin_source_cidrs`
   defaults. An SSH key is generated unless
   `admin_ssh_public_key` is provided. Review `location`
   (default `eastus`), `owner`, and
@@ -93,8 +93,11 @@ OIDC/federation requires platform/provider-specific setup; selecting
   arrange approved enterprise/Cloudera internal routes separately.
 - [ ] **Default infrastructure costs and exposure:** a public IP on the jump VM,
   NAT Gateway and its public IP, Premium NFS provisioned capacity, storage, and
-  DNS zones are billable. Public subnet NSGs allow SSH and HTTPS only from
-  `admin_source_cidrs`. Azure subnets are VNet children; view them in the VNet
+  DNS zones are billable. By default, public subnet NSGs allow SSH and HTTPS from
+  `admin_source_cidrs`. `public_ingress_cidrs` optionally permits every IP
+  protocol and port from its configured IPv4/IPv6 ranges, including SSH and
+  HTTPS independently of those admin CIDRs; `/0` permits all addresses in that
+  family. Azure subnets are VNet children; view them in the VNet
   Subnets blade. A public subnet name does not itself assign a public IP.
   Review all changes for existing deployments before applying; old tfvars values
   override the new defaults.
@@ -131,11 +134,12 @@ root Terraform parameters unless shown as map fields.
 | Reuse VNet/subnets | `create_vnet = false` requires `existing_vnet_name`; set `existing_vnet_resource_group_name` if different from the selected resource group. Supply complete subnet `existing_id` values in `private_subnets` / `public_subnets`, not abbreviated `/subscriptions/...` examples. Verify IDs belong to the intended VNet. Set `manage_subnet_nsg_associations = false` for centrally managed associations and leave `enable_nat_gateway = false` unless taking ownership of NAT associations. Reuse still creates NSGs; it does not import the existing network. |
 | Managed private egress | `enable_nat_gateway = true`; review `nat_gateway_idle_timeout_minutes` (4-120, default 10), regional zone support, and costs. It associates every configured private subnet, including reused IDs, without needing a public subnet. |
 | Private/Bastion administration | `create_azure_bastion = true` creates a new `AzureBastionSubnet` even in an existing VNet; verify no conflicting subnet and review `azure_bastion_subnet_cidr` (IPv4 `/26` or larger). Set `admin_vm_public_ip = false` and select a private subnet for the VM. Bastion alone does not create a VM. `bootstrap_admin_vm` enables prerequisite installation and readiness checks by default. |
-| Direct public admin VM | Enabled by default. Review `admin_source_cidrs`; the default `public-1` subnet is selected by `admin_vm_subnet_key`. An empty `admin_ssh_public_key` generates a 4096-bit RSA key in `./<prefix>-azure-bastion-ssh-key.pem` with mode `0600`; providing a public key suppresses generation. Both the PEM and Terraform state contain the private key and require protection. SSH and HTTPS allow rules are on the public NSG only; a private subnet selection does not automatically receive them. HTTP/80 is not opened automatically. |
+| Direct public admin VM | Enabled by default. Review `admin_source_cidrs`; the default `public-1` subnet is selected by `admin_vm_subnet_key`. An empty `admin_ssh_public_key` generates a 4096-bit RSA key in `./<prefix>-azure-bastion-ssh-key.pem` with mode `0600`; providing a public key suppresses generation. Both the PEM and Terraform state contain the private key and require protection. SSH and HTTPS admin rules are on the public NSG only; a private subnet selection does not automatically receive them. HTTP/80 is not opened by default. |
+| Public application ingress | `public_ingress_cidrs` defaults to `[]`. Set approved IPv4/IPv6 CIDRs only after accepting all IP protocols and all ports to all subnets associated with the public NSG. If `manage_subnet_nsg_associations = false`, the operator must arrange any association; existing subnet associations are not replaced. |
 | Downstream storage | `create_storage_account = true`; optional `storage_account_name` must be globally unique, 3-24 lowercase alphanumeric characters. Review `create_blob_container` (default true), `blob_container_name`, `create_file_share` (default false), `file_share_name`, and `file_share_quota_gb` (1-102400). Azure Files is a child resource of the storage account and therefore uses its resource group; the generated prerequisites JSON and `storage_file_share_resource_group_name` output expose that group when the share is enabled. Set `storage_allowed_subnet_keys` to valid private subnet keys for a deny-by-default firewall and confirm `Microsoft.Storage` service endpoints on those subnets; empty means network access is allowed, not private-only. Private subnet map fields `service_endpoints` and `delegations` configure created subnets only; reused subnets must already meet requirements. This account is not the Terraform backend. |
 | CCF shared filesystem | `create_nfs_file_share = true` creates a separate Premium `FileStorage` account (`Premium_LRS`), NFS Azure Files share, private endpoint targeting the `file` subresource, and private DNS integration in the VNet region. Review globally unique `nfs_storage_account_name`, `nfs_file_share_name`, `nfs_file_share_quota_gb` (100-102400), and `nfs_private_endpoint_subnet_key`. The existing SMB share above does not satisfy CCF's NFS requirement. If using `nfs_private_dns_zone_id`, the existing `privatelink.file.core.windows.net` zone must already be linked to the VNet. See the [CCF Azure prerequisites runbook](ccf-azure-prerequisites-runbook.md) for all three provisioning paths and network checks. |
-| Private DNS | `create_private_dns_zones = true` requires nonempty `private_dns_zone_names`; confirm ownership and names before creating VNet links. |
-| Public DNS and optional delegation | `create_public_dns_zone = true` requires `public_dns_zone_name`. If `create_parent_dns_delegation = true`, also supply existing `parent_dns_zone_name`, `parent_dns_resource_group_name`, and relative child `delegation_record_name`; confirm parent-zone write permission. No delegation occurs by default. |
+| Private DNS | Default on; empty `private_dns_zone_names` derives `ccfazure.<prefix>.<base_dns_domain>`. Confirm ownership and VNet split-horizon behavior. |
+| Public DNS and optional delegation | Default on; empty `public_dns_zone_name` derives the same name. Azure-parent delegation additionally requires `create_parent_dns_delegation`, `parent_dns_zone_name`, `parent_dns_resource_group_name`, and a matching relative `delegation_record_name`. Route 53 delegation is an [isolated optional root](../route53-delegation/README.md). No delegation occurs by default. |
 | Hosted CCF manual handoff | `enable_hosted_ccf_registration = true` requires HTTPS `ccf_base_url`, `ccf_domain`, `ccf_cloud_credential_name`, and both robot secrets exported as `TF_VAR_*`. Keep `create_workload_identity` and `create_workload_identity_secret` true: Azure client ID/secret come from that module, not from deployment credentials. `hosted_ccf_mode` defaults to `manual`. `contract` additionally requires verified `ccf_registration_path`, `ccf_registration_method`, and valid `ccf_registration_headers_json` / `ccf_registration_payload_json`; supply sensitive JSON through `TF_VAR_*` or a secret store, not tfvars. Neither mode makes a registration API call; contract transport is not implemented. |
 
 For a created file share, the `storage_file_share_resource_group_name` output and `storage.file_share_resource_group_name` in the prerequisites JSON identify the storage account's resource group, whether created or reused. They are null when no share is created.
@@ -321,8 +325,8 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Storage | On | StorageV2, ZRS, TLS 1.2, no anonymous nested-item access |
 | CCF shared filesystem | On | Separate Premium FileStorage NFS share, private endpoint, and `privatelink.file.core.windows.net` DNS integration; required when CCF projects share a filesystem |
 | Storage firewall | Open Azure network by default | Set `storage_allowed_subnet_keys` to switch default action to Deny and allow selected service-endpoint subnets |
-| Public DNS | Off | When enabled, requires an owned zone name; optional NS delegation into an existing Azure DNS parent zone |
-| Private DNS | Off | When enabled, requires names; creates and links every named private zone to the selected VNet. The NFS private endpoint DNS zone is independent. |
+| Public DNS | On | Requires an owned base domain or explicit name; parent NS delegation is optional |
+| Private DNS | On | Derives the application zone or uses explicit names and links them to the selected VNet. The NFS private endpoint DNS zone is independent. |
 | DNS record synchronization | Manual | `scripts/ccf-dns/` uses operator-supplied public/private IPs and exact zone/resource-group names; dry-run first and do not overlap Terraform record ownership |
 | Caddy reverse proxy | Manual | Generates CCF/AWC snippets with upstream TLS verification by default; live output validates before reload |
 | Workload identity | Create | Creates an Entra app/service principal and client secret; defaults to Contributor plus Storage Blob Data Contributor at subscription scope |
@@ -348,7 +352,7 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Entra app/password display | `<prefix>-csk-workload`, `<prefix>-terraform-managed` |
 | Artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
 
-DNS zone and delegation names remain explicit because they represent externally governed namespaces. Existing resource IDs retain their existing names. Common tags include `Prefix=<prefix>` and `Deployment=<prefix>-csk-prereqs` in addition to owner, environment, workload, and Terraform management tags.
+DNS zone names derive from an operator-supplied owned base domain unless explicitly overridden; delegation remains opt-in. Existing resource IDs retain their existing names. Common tags include `Prefix=<prefix>` and `Deployment=<prefix>-csk-prereqs` in addition to owner, environment, workload, and Terraform management tags.
 
 Changing an existing deployment to these defaults can replace the resource
 group, VNet, subnets, and dependent resources. Subnet map keys are Terraform

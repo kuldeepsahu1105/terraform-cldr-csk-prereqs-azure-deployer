@@ -30,6 +30,9 @@ public_subnets = {
   }
 }
 enable_nat_gateway = true
+# Optional: add all-protocol, all-port ingress to the public NSG from
+# explicitly approved CIDRs. Empty adds no rule; do not use /0 unintentionally.
+public_ingress_cidrs = []
 
 # Public jump VM. Empty public key generates <prefix>-azure-bastion-ssh-key.pem
 # with mode 0600. Set a public key to use your own instead.
@@ -49,12 +52,14 @@ admin_source_cidrs = [
   "208.127.31.110/32",
 ]
 
-# Optional application DNS zones. If enabled, provide owned names and delegate
-# the public zone at your DNS provider or an existing Azure parent zone.
+# Application zones default on: set your owned domain before planning.
+# base_dns_domain = "example.com" # produces ccfazure.cskdev.example.com
+# Explicit zone names override the derived name. Disable either flag to opt out.
+# Delegation is a separate, optional operation.
 create_storage_account   = true
-create_public_dns_zone   = false
+create_public_dns_zone   = true
 public_dns_zone_name     = ""
-create_private_dns_zones = false
+create_private_dns_zones = true
 private_dns_zone_names   = []
 
 # Downstream identity and local credential bundle are enabled by default.

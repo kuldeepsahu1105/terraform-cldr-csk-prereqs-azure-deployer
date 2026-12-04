@@ -39,9 +39,10 @@ resource "azurerm_dns_ns_record" "delegation" {
       condition = (
         var.parent_zone_name != "" &&
         var.parent_zone_resource_group_name != "" &&
-        var.delegation_record_name != ""
+        var.delegation_record_name != "" &&
+        lower(trimsuffix(var.public_zone_name, ".")) == lower("${var.delegation_record_name}.${trimsuffix(var.parent_zone_name, ".")}")
       )
-      error_message = "Parent zone name, parent resource group, and delegation record name are required for DNS delegation."
+      error_message = "Azure DNS delegation requires a parent zone, resource group, and relative record name matching the public child zone."
     }
   }
 }

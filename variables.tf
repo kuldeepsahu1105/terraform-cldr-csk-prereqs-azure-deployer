@@ -239,6 +239,20 @@ variable "manage_subnet_nsg_associations" {
   default     = true
 }
 
+variable "public_ingress_cidrs" {
+  type        = list(string)
+  description = "Explicit IPv4/IPv6 CIDRs allowed all IP protocols and ports into public subnets. Empty disables this additional rule."
+  default     = []
+
+  validation {
+    condition = (
+      alltrue([for cidr in var.public_ingress_cidrs : can(cidrhost(cidr, 0))]) &&
+      (length(var.public_ingress_cidrs) == 0 || length(var.public_subnets) > 0)
+    )
+    error_message = "public_ingress_cidrs must contain valid IPv4 or IPv6 CIDRs and requires at least one public subnet when nonempty."
+  }
+}
+
 variable "private_inbound_rules" {
   type = list(object({
     name                       = string
@@ -512,37 +526,57 @@ variable "storage_allowed_subnet_keys" {
   }
 }
 
+variable "base_dns_domain" {
+  type        = string
+  description = "Owned base domain for default application DNS zones: ccfazure.<prefix>.<base_dns_domain>."
+  default     = ""
+
+  validation {
+    condition = (
+      (var.base_dns_domain == "" || (
+        length(var.base_dns_domain) <= 227 &&
+        can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.base_dns_domain))
+      )) &&
+      (!(var.create_public_dns_zone && var.public_dns_zone_name == "") &&
+      !(var.create_private_dns_zones && length(var.private_dns_zone_names) == 0) || var.base_dns_domain != "")
+    )
+    error_message = "Set base_dns_domain to an owned lowercase DNS domain when an enabled zone has no explicit name; it must be a valid domain of at most 227 characters."
+  }
+}
+
 variable "create_private_dns_zones" {
   type        = bool
   description = "Create and link private DNS zones to the VNet."
-  default     = false
-
-  validation {
-    condition     = !var.create_private_dns_zones || length(var.private_dns_zone_names) > 0
-    error_message = "private_dns_zone_names must not be empty when create_private_dns_zones is true."
-  }
+  default     = true
 }
 
 variable "private_dns_zone_names" {
   type        = set(string)
-  description = "Private DNS zone names to create and link."
+  description = "Private DNS zone names to create and link. Empty derives the application zone from base_dns_domain."
   default     = []
+
+  validation {
+    condition = !var.create_private_dns_zones || alltrue([
+      for name in var.private_dns_zone_names : length(name) <= 253 && can(regex("(?i)^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", name))
+    ])
+    error_message = "private_dns_zone_names must contain valid DNS names."
+  }
 }
 
 variable "create_public_dns_zone" {
   type        = bool
   description = "Create a public Azure DNS zone."
-  default     = false
+  default     = true
 }
 
 variable "public_dns_zone_name" {
   type        = string
-  description = "Public DNS zone name."
+  description = "Public DNS zone name. Empty derives the application zone from base_dns_domain."
   default     = ""
 
   validation {
-    condition     = !var.create_public_dns_zone || can(regex("^[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$", var.public_dns_zone_name))
-    error_message = "public_dns_zone_name must be a valid DNS name when create_public_dns_zone is true."
+    condition     = !var.create_public_dns_zone || var.public_dns_zone_name == "" || (length(var.public_dns_zone_name) <= 253 && can(regex("(?i)^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", var.public_dns_zone_name)))
+    error_message = "public_dns_zone_name must be empty or a valid DNS name."
   }
 }
 

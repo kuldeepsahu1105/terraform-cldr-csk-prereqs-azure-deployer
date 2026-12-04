@@ -108,6 +108,11 @@ output "public_dns_zone_id" {
   value       = module.dns.public_zone_id
 }
 
+output "public_dns_zone_name" {
+  description = "Public DNS zone name, or null when disabled."
+  value       = var.create_public_dns_zone ? local.public_dns_zone_name : null
+}
+
 output "public_dns_name_servers" {
   description = "Public DNS zone authoritative name servers."
   value       = module.dns.public_zone_name_servers
