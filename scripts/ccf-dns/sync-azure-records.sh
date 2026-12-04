@@ -6,6 +6,7 @@ MODE=""
 RESOURCE_GROUP=""
 ZONE_NAME=""
 PREFIX=""
+ZONE_APEX=false
 ENDPOINT_IP=""
 TARGET=""
 TTL=300
@@ -55,6 +56,8 @@ Required by mode:
 
 Options:
   --record LABEL          Service label; repeat to replace the CCF defaults
+  --zone-apex             Place labels directly beneath --zone-name, without
+                          an additional --prefix
   --fqdn DOMAIN           Full record name; repeat for nested/AWC aliases
   --ttl SECONDS           A-record TTL (default: 300)
   --replace-existing      Replace other IPs already in each selected A set
@@ -144,7 +147,11 @@ build_record_names() {
   RECORD_NAMES=()
   local label
   for label in "${RECORD_LABELS[@]}"; do
-    append_record_name "${label}.${PREFIX}.${ZONE_NAME}"
+    if "$ZONE_APEX"; then
+      append_record_name "${label}.${ZONE_NAME}"
+    else
+      append_record_name "${label}.${PREFIX}.${ZONE_NAME}"
+    fi
   done
   for label in "${RECORD_FQDNS[@]}"; do
     append_record_name "$label"
@@ -195,23 +202,36 @@ sync_dns() {
   local records
   records="$(az_record_set list --resource-group "$RESOURCE_GROUP" --zone-name "$ZONE_NAME" --output json)"
 
-  local fqdn relative action existing_ips ip
-  if ! "$DRY_RUN" && ! "$REPLACE_EXISTING"; then
+  local fqdn relative action zone_id api_version etag body encoded_name metadata
+  if ! "$DRY_RUN"; then
     for fqdn in "${RECORD_NAMES[@]}"; do
       relative="${fqdn%.$ZONE_NAME}"
       [[ "$relative" == "$fqdn" ]] && relative="@"
       action="$(record_action "$relative" "$records")"
-      [[ "$action" != "REPLACE" ]] \
-        || die "${fqdn} conflicts with its existing A record set; no changes were applied. Review --dry-run and pass --replace-existing to replace it."
+      if [[ "$action" == "REPLACE" ]]; then
+        "$REPLACE_EXISTING" \
+          || die "${fqdn} conflicts with its existing A record set; no changes were applied. Review --dry-run and pass --replace-existing to replace it."
+        if jq -e --arg name "$relative" '[.[] | select((.name | ascii_downcase) == ($name | ascii_downcase))][0] | (.isAutoRegistered == true or (.targetResource.id // "") != "")' <<< "$records" >/dev/null; then
+          die "${fqdn} is an auto-registered or Azure alias record; refusing replacement. No changes were applied."
+        fi
+        etag="$(jq -r --arg name "$relative" '[.[] | select((.name | ascii_downcase) == ($name | ascii_downcase))][0].etag // empty' <<< "$records")"
+        [[ -n "$etag" ]] || die "${fqdn} has no ETag; refusing an unsafe replacement. No changes were applied."
+      fi
     done
+    if [[ "$SCOPE" == "private" ]]; then
+      zone_id="$(azure_cli network private-dns zone show --resource-group "$RESOURCE_GROUP" --name "$ZONE_NAME" --query id --output tsv)"
+      api_version="2018-09-01"
+    else
+      zone_id="$(azure_cli network dns zone show --resource-group "$RESOURCE_GROUP" --name "$ZONE_NAME" --query id --output tsv)"
+      api_version="2018-05-01"
+    fi
+    [[ "$zone_id" == /subscriptions/*/resourceGroups/*/providers/Microsoft.Network/* ]] \
+      || die "Azure returned an invalid zone ID; no changes were applied."
   fi
 
   for fqdn in "${RECORD_NAMES[@]}"; do
     relative="${fqdn%.$ZONE_NAME}"
     [[ "$relative" == "$fqdn" ]] && relative="@"
-    existing_ips="$(jq -r --arg name "$relative" \
-      '.[] | select((.name | ascii_downcase) == ($name | ascii_downcase)) | .aRecords[]?.ipv4Address' \
-      <<< "$records")"
     action="$(record_action "$relative" "$records")"
     if [[ "$action" == "SKIP" ]]; then
       log "[SKIP] ${fqdn} already A ${ENDPOINT_IP} TTL ${TTL}"
@@ -230,26 +250,20 @@ sync_dns() {
       die "${fqdn} already has a different A record set; review --dry-run and pass --replace-existing to replace it."
     fi
 
+    encoded_name="$(jq -rn --arg name "$relative" '$name | @uri')"
+    metadata="$(jq -c --arg name "$relative" '[.[] | select((.name | ascii_downcase) == ($name | ascii_downcase))][0].metadata // {}' <<< "$records")"
+    if [[ "$SCOPE" == "private" ]]; then
+      body="$(jq -cn --arg ip "$ENDPOINT_IP" --argjson ttl "$TTL" --argjson metadata "$metadata" '{properties: {ttl: $ttl, aRecords: [{ipv4Address: $ip}], metadata: $metadata}}')"
+    else
+      body="$(jq -cn --arg ip "$ENDPOINT_IP" --argjson ttl "$TTL" --argjson metadata "$metadata" '{properties: {TTL: $ttl, ARecords: [{ipv4Address: $ip}], metadata: $metadata}}')"
+    fi
     if [[ "$action" == "CREATE" ]]; then
-      az_record_set create --resource-group "$RESOURCE_GROUP" --zone-name "$ZONE_NAME" \
-        --name "$relative" --ttl "$TTL" --output none
-    elif [[ "$(jq -r --arg name "$relative" \
-        '[.[] | select((.name | ascii_downcase) == ($name | ascii_downcase))][0].ttl // empty' \
-        <<< "$records")" != "$TTL" ]]; then
-      az_record_set update --resource-group "$RESOURCE_GROUP" --zone-name "$ZONE_NAME" \
-        --name "$relative" --set "ttl=$TTL" --output none
-    fi
-
-    if ! grep -Fxq "$ENDPOINT_IP" <<< "$existing_ips"; then
-      az_record_set add-record --resource-group "$RESOURCE_GROUP" --zone-name "$ZONE_NAME" \
-        --name "$relative" --ipv4-address "$ENDPOINT_IP" --output none
-    fi
-    if [[ "$action" == "REPLACE" ]]; then
-      while IFS= read -r ip; do
-        [[ -z "$ip" || "$ip" == "$ENDPOINT_IP" ]] && continue
-        az_record_set remove-record --resource-group "$RESOURCE_GROUP" --zone-name "$ZONE_NAME" \
-          --name "$relative" --ipv4-address "$ip" --output none
-      done <<< "$existing_ips"
+      azure_cli rest --method put --uri "${zone_id}/A/${encoded_name}?api-version=${api_version}" \
+        --headers "If-None-Match=*" --body "$body" --output none
+    else
+      etag="$(jq -r --arg name "$relative" '[.[] | select((.name | ascii_downcase) == ($name | ascii_downcase))][0].etag' <<< "$records")"
+      azure_cli rest --method put --uri "${zone_id}/A/${encoded_name}?api-version=${api_version}" \
+        --headers "If-Match=${etag}" --body "$body" --output none
     fi
   done
 
@@ -359,6 +373,7 @@ main() {
       --resource-group) require_value "$@"; RESOURCE_GROUP="$2"; shift 2 ;;
       --zone-name) require_value "$@"; ZONE_NAME="$2"; shift 2 ;;
       --prefix) require_value "$@"; PREFIX="$2"; shift 2 ;;
+      --zone-apex) ZONE_APEX=true; shift ;;
       --endpoint-ip) require_value "$@"; ENDPOINT_IP="$2"; shift 2 ;;
       --target) require_value "$@"; TARGET="$2"; shift 2 ;;
       --record) require_value "$@"; RECORD_LABELS+=("$2"); shift 2 ;;
@@ -383,7 +398,10 @@ main() {
   ZONE_NAME="$(normalize_domain "$ZONE_NAME")"
   validate_domain "$ZONE_NAME"
   PREFIX="$(lowercase "$PREFIX")"
-  if [[ "${#RECORD_LABELS[@]}" -gt 0 || "${#RECORD_FQDNS[@]}" -eq 0 ]]; then
+  if "$ZONE_APEX" && [[ -n "$PREFIX" ]]; then
+    die "--zone-apex and --prefix cannot be combined."
+  fi
+  if ! "$ZONE_APEX" && [[ "${#RECORD_LABELS[@]}" -gt 0 || "${#RECORD_FQDNS[@]}" -eq 0 ]]; then
     [[ -n "$PREFIX" ]] || die "--prefix is required when using --record or the default record list."
     validate_label "$PREFIX"
   fi

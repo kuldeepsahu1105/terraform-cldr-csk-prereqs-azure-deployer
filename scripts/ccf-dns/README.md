@@ -1,7 +1,7 @@
 # Azure CCF DNS and Caddy toolkit
 
 These are manual operator tools for Azure DNS and Route 53 A record sets and
-generated Caddy reverse-proxy snippets. Terraform creates the optional Azure
+generated Caddy reverse-proxy snippets. Terraform creates the default-on Azure
 public/private zones and VNet links; the scripts do not create zones,
 delegation, or endpoints, and are not invoked by Terraform.
 
@@ -27,9 +27,12 @@ subscription context is used by default; `--subscription` can select another.
 Start with `--dry-run`, which reads the selected zone's A record sets and
 prints all intended hostnames without writing DNS, Caddy files, or reloading
 services. Matching sets are skipped. Existing A sets with different addresses
-or TTLs are not changed unless `--replace-existing` is supplied. Replacement
-adds the requested IP before removing the old IPs to avoid an empty-set
-interval. Azure CLI/API failures stop execution and are shown to the operator.
+or TTLs are not changed unless `--replace-existing` is supplied. Creates use
+conditional `If-None-Match: *`, replacements use the record's ETag, and
+metadata is preserved. Auto-registered and Azure alias records are not replaced.
+Changes to individual record sets are atomic, not a zone-wide batch: if a later
+conditional write fails, earlier writes may already have succeeded. Review and
+rerun a dry-run. Azure CLI/API failures stop execution and are shown to the operator.
 
 Azure DNS synchronization requires Bash, Azure CLI (`az`), and `jq`. Route 53
 synchronization requires Bash, AWS CLI v2, and `jq`; it uses the standard AWS
@@ -43,6 +46,11 @@ service.
 The default public record inventory is `app`, `api`, `hub`, `grafana`,
 `prometheus`, `eks-proxy`, `tekton`, `agent`, and `storybook` beneath
 `<prefix>.<zone>`.
+
+When `--zone-name` is already the full application zone from Terraform output,
+use `--zone-apex` instead of `--prefix` to place labels directly below it; for
+example `--zone-name ccfazure.test.example.com --zone-apex` generates
+`app.ccfazure.test.example.com`. The explicit zone name remains required.
 
 Preview public A records and the generated Caddy routes:
 

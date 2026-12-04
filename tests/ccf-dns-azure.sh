@@ -16,6 +16,9 @@ set -euo pipefail
 printf '%s\n' "$*" >> "$AZ_LOG"
 case " $* " in
   *" list "*) printf '%s\n' "${AZ_RECORDS:-[]}" ;;
+  *" network private-dns zone show "*) printf '%s\n' "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/dns-rg/providers/Microsoft.Network/privateDnsZones/example.com" ;;
+  *" zone show "*) printf '%s\n' "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/dns-rg/providers/Microsoft.Network/dnsZones/example.com" ;;
+  *" rest --method put "*) [[ "${AZ_REST_FAIL:-0}" == 0 ]] ;;
 esac
 EOF
 cat > "$TMP_DIR/bin/caddy" <<'EOF'
@@ -62,8 +65,15 @@ assert_not_contains "$AZ_LOG" " add-record "
 
 : > "$AZ_LOG"
 "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns "${PUBLIC_ARGS[@]}" > "$TMP_DIR/create.txt"
-assert_contains "$AZ_LOG" "network dns record-set a create"
-assert_contains "$AZ_LOG" "network dns record-set a add-record"
+assert_contains "$AZ_LOG" "network dns zone show"
+assert_contains "$AZ_LOG" "rest --method put"
+assert_contains "$AZ_LOG" "If-None-Match=*"
+
+: > "$AZ_LOG"
+"$ROOT/scripts/ccf-dns/sync-private-records.sh" dns "${PUBLIC_ARGS[@]}" --record app > "$TMP_DIR/private-create.txt"
+assert_contains "$AZ_LOG" "privateDnsZones/example.com/A/app.ccf?api-version=2018-09-01"
+assert_contains "$AZ_LOG" '"ttl":300,"aRecords":[{"ipv4Address":"192.0.2.10"}]'
+assert_contains "$AZ_LOG" "If-None-Match=*"
 
 export AZ_RECORDS='[{"name":"app.ccf","ttl":300,"aRecords":[{"ipv4Address":"198.51.100.4"}]}]'
 : > "$AZ_LOG"
@@ -72,7 +82,7 @@ if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns "${PUBLIC_ARGS[@]}" > "$TM
   exit 1
 fi
 assert_contains "$TMP_DIR/conflict.txt" "--replace-existing"
-assert_not_contains "$AZ_LOG" " add-record "
+assert_not_contains "$AZ_LOG" "rest --method put"
 
 : > "$AZ_LOG"
 export AZ_RECORDS='[{"name":"api.ccf","ttl":300,"aRecords":[{"ipv4Address":"198.51.100.4"}]}]'
@@ -84,8 +94,7 @@ if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns \
   exit 1
 fi
 assert_contains "$TMP_DIR/later-conflict.txt" "no changes were applied"
-assert_not_contains "$AZ_LOG" " create "
-assert_not_contains "$AZ_LOG" " add-record "
+assert_not_contains "$AZ_LOG" "rest --method put"
 
 : > "$AZ_LOG"
 if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns \
@@ -112,11 +121,65 @@ assert_contains "$TMP_DIR/invalid-generated-name.txt" "Invalid DNS name"
 assert_not_contains "$AZ_LOG" " list "
 
 : > "$AZ_LOG"
-export AZ_RECORDS='[{"name":"app.ccf","ttl":300,"aRecords":[{"ipv4Address":"198.51.100.4"}]}]'
+export AZ_RECORDS='[{"name":"app.ccf","ttl":300,"etag":"version-1","metadata":{"owner":"example"},"aRecords":[{"ipv4Address":"198.51.100.4"}]}]'
 "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns "${PUBLIC_ARGS[@]}" \
   --replace-existing --record app > "$TMP_DIR/replace.txt"
-assert_contains "$AZ_LOG" "network dns record-set a add-record"
-assert_contains "$AZ_LOG" "network dns record-set a remove-record"
+assert_contains "$AZ_LOG" "If-Match=version-1"
+assert_contains "$AZ_LOG" '"owner":"example"'
+
+: > "$AZ_LOG"
+export AZ_RECORDS='[{"name":"app.ccf","ttl":300,"aRecords":[{"ipv4Address":"198.51.100.4"}]}]'
+if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns "${PUBLIC_ARGS[@]}" \
+  --replace-existing --record app > "$TMP_DIR/missing-etag.txt" 2>&1; then
+  printf 'Replacement without an ETag must be rejected.\n' >&2
+  exit 1
+fi
+assert_contains "$TMP_DIR/missing-etag.txt" "no ETag"
+assert_not_contains "$AZ_LOG" "rest --method put"
+
+: > "$AZ_LOG"
+export AZ_RECORDS='[{"name":"app.ccf","ttl":300,"etag":"version-1","targetResource":{"id":"/alias"},"aRecords":[]}]'
+if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns "${PUBLIC_ARGS[@]}" \
+  --replace-existing --record app > "$TMP_DIR/alias-conflict.txt" 2>&1; then
+  printf 'Azure alias records must not be replaced.\n' >&2
+  exit 1
+fi
+assert_contains "$TMP_DIR/alias-conflict.txt" "alias record"
+assert_not_contains "$AZ_LOG" "rest --method put"
+
+: > "$AZ_LOG"
+export AZ_RECORDS='[{"name":"app.ccf","ttl":300,"etag":"version-1","isAutoRegistered":true,"aRecords":[{"ipv4Address":"198.51.100.4"}]}]'
+if "$ROOT/scripts/ccf-dns/sync-private-records.sh" dns "${PUBLIC_ARGS[@]}" \
+  --replace-existing --record app > "$TMP_DIR/autoreg-conflict.txt" 2>&1; then
+  printf 'Auto-registered records must not be replaced.\n' >&2
+  exit 1
+fi
+assert_contains "$TMP_DIR/autoreg-conflict.txt" "auto-registered"
+assert_not_contains "$AZ_LOG" "rest --method put"
+
+: > "$AZ_LOG"
+export AZ_RECORDS='[]' AZ_REST_FAIL=1
+if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns "${PUBLIC_ARGS[@]}" \
+  --record app > "$TMP_DIR/race.txt" 2>&1; then
+  printf 'A failed conditional write must fail the operation.\n' >&2
+  exit 1
+fi
+assert_not_contains "$TMP_DIR/race.txt" "DNS provisioning summary"
+unset AZ_REST_FAIL
+
+: > "$AZ_LOG"
+export AZ_RECORDS='[]'
+"$ROOT/scripts/ccf-dns/sync-public-records.sh" dns \
+  --resource-group dns-rg --zone-name ccfazure.test.example.com --zone-apex \
+  --endpoint-ip 192.0.2.10 --record app --dry-run > "$TMP_DIR/zone-apex.txt"
+assert_contains "$TMP_DIR/zone-apex.txt" "app.ccfazure.test.example.com"
+assert_not_contains "$AZ_LOG" "rest --method put"
+
+if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns "${PUBLIC_ARGS[@]}" \
+  --zone-apex --dry-run > "$TMP_DIR/ambiguous-prefix.txt" 2>&1; then
+  printf 'Combining --zone-apex and --prefix must be rejected.\n' >&2
+  exit 1
+fi
 
 : > "$AZ_LOG"
 if "$ROOT/scripts/ccf-dns/sync-public-records.sh" dns \
