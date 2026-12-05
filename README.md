@@ -17,7 +17,8 @@ upgrading: set `public_subnets = {}`, `enable_nat_gateway = false`,
 `create_admin_vm = false`, `admin_vm_public_ip = false`,
 `bootstrap_admin_vm = false`, `install_admin_vm_dns_toolkit = false`,
 `create_storage_account = false`, `create_nfs_file_share = false`,
-`create_public_dns_zone = false`, and `create_private_dns_zones = false`.
+`create_public_dns_zone = false`, `create_parent_dns_delegation = false`, and
+`create_private_dns_zones = false`.
 Choose the features to enable after reviewing the plan and costs.
 
 ## Contents
@@ -239,6 +240,40 @@ One validated lowercase `prefix` drives all default names and the `Prefix`/`Depl
 
 Public and private application zones default to `<prefix>.<base_dns_domain>`; set `base_dns_domain` to an owned domain, or supply explicit `public_dns_zone_name` and `private_dns_zone_names` overrides. Set either `create_public_dns_zone` or `create_private_dns_zones` to false to opt out independently. Private DNS link names use `<prefix>-<zone-hash>-link`. The `resource_names` output reports effective names.
 
+Parent NS delegation is enabled by default using Route 53. Set
+`parent_dns_zone_name` to the existing public parent zone. Provide credentials
+for the intended AWS account in your protected, untracked tfvars file:
+
+```hcl
+route53_access_key_id     = "<access-key-id>"
+route53_secret_access_key = "<secret-access-key>"
+# route53_session_token   = "<session-token>" # temporary credentials only
+```
+
+Alternatively, export them as Terraform environment variables:
+
+```bash
+export TF_VAR_route53_access_key_id="$AWS_ACCESS_KEY_ID"
+export TF_VAR_route53_secret_access_key="$AWS_SECRET_ACCESS_KEY"
+# Also export TF_VAR_route53_session_token="$AWS_SESSION_TOKEN" for temporary credentials.
+```
+
+Both access key and secret are required when Route 53 delegation is enabled.
+Use `route53_session_token` for temporary credentials. Never commit credentials.
+Terraform plans, state and tfvars files may contain sensitive values and must
+be protected.
+Confirm the AWS credentials
+identify the intended account; the named public parent must be unique in that
+account. Existing NS records are not overwritten or adopted. For an Azure parent,
+set `parent_dns_provider = "azure"` and supply `parent_dns_zone_name`,
+`parent_dns_resource_group_name`, and a matching relative
+`delegation_record_name` (normally the prefix); AWS credentials are then not
+required. Set `create_parent_dns_delegation = false` for manual delegation or
+when public zone creation is disabled. Existing deployments that previously
+relied on delegation being disabled should explicitly set it to false before
+upgrading. Review ownership and the plan before enabling delegation; do not
+import existing records without an approved ownership transfer.
+
 **DNS migration:** Existing deployments that used the former derived name
 `ccfazure.<prefix>.<base_dns_domain>` must explicitly set
 `public_dns_zone_name` and `private_dns_zone_names` to their existing zone
@@ -397,10 +432,11 @@ for explicitly named AWS zones.
 
 ## Route 53 DNS access
 
-Optional NS delegation into an existing AWS public parent is a separate Terraform
-root in [`route53-delegation`](route53-delegation/README.md), disabled unless
-explicitly run with an AWS account, parent zone and Azure outputs. It does not
-run as part of the Azure root.
+The Azure root now manages Route 53 parent delegation by default as described
+above. The separate [`route53-delegation`](route53-delegation/README.md) root
+remains available for an independent state. Never manage the same NS record
+from both roots; existing separate-state users should disable root delegation
+unless they deliberately transfer ownership.
 
 The admin VM bootstrap installs AWS CLI v2. `scripts/ccf-dns/sync-route53-records.sh`
 can synchronize the same CCF A-record inventory in an AWS hosted zone. Pass the

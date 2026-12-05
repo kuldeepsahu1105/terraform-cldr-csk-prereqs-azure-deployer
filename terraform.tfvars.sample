@@ -55,7 +55,14 @@ admin_source_cidrs = [
 # Application zones default on: set your owned domain before planning.
 # base_dns_domain = "example.com" # produces cskdev.example.com
 # Explicit zone names override the derived name. Disable either flag to opt out.
-# Delegation is a separate, optional operation.
+# Route 53 parent delegation defaults on. Set the existing public parent
+# zone name and set credentials in protected untracked tfvars, or use TF_VAR_*
+# environment variables (see README). Never commit credentials.
+# parent_dns_zone_name = "example.com"
+# Set create_parent_dns_delegation = false for manual delegation. Alternatively,
+# set parent_dns_provider = "azure" and configure the Azure parent details:
+# parent_dns_resource_group_name = "parent-dns-rg"
+# delegation_record_name = "cskdev"
 create_storage_account   = true
 create_public_dns_zone   = true
 public_dns_zone_name     = ""

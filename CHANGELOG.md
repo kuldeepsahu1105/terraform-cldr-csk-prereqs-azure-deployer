@@ -10,6 +10,10 @@ Notable changes are grouped by date; this repository has no tagged releases yet.
   derived name is now `<prefix>.<base_dns_domain>`. Existing deployments can
   preserve their previous names with explicit zone-name overrides; otherwise
   review the destructive replacement and DNS migration before applying.
+- Parent NS delegation is now enabled by default using Route 53 and requires
+  explicit AWS credentials and parent zone name. Azure parent delegation
+  remains available. Set `create_parent_dns_delegation = false` to preserve the
+  previous behavior.
 - Default resource group and network resource names use `<prefix>-awc-*`.
   The sample private subnet keys are now `private-1` and `private-2`. Existing
   deployments can see resource replacement and changed subnet state addresses;

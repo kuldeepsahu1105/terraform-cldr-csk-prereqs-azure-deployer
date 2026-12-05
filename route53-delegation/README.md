@@ -6,6 +6,10 @@ zone. Authenticate with the normal AWS provider credential chain; do not put
 credentials in tfvars or commit state. The provider enforces the specified AWS
 account. Grant access only to the intended parent zone and NS change.
 
+The Azure root also enables Route 53 delegation by default. Set
+`create_parent_dns_delegation = false` there when this separate state manages
+the delegation; never manage the same record from both states.
+
 After applying the Azure root, obtain `public_dns_zone_name` and
 `public_dns_name_servers` from `terraform output` (also in the non-secret
 prerequisites JSON). Configure a protected backend for this separate state and

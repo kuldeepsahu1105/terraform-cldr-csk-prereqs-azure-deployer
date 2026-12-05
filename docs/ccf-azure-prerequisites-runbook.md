@@ -112,6 +112,9 @@ will use.
 
    Review `admin_source_cidrs`. Set `base_dns_domain` to an owned domain for
    the default application DNS zones, or explicitly provide both zone names.
+   Default Route 53 delegation also requires the parent zone name and AWS
+   credentials; see the [delegation configuration](../README.md#prefix-driven-naming).
+   Set `create_parent_dns_delegation = false` if delegation is managed elsewhere.
    Leaving
    `admin_ssh_public_key` empty generates a private PEM in the execution
    directory; protect that file and Terraform state.

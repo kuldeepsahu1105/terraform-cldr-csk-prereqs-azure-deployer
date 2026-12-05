@@ -133,7 +133,7 @@ module "dns" {
   private_zone_names              = local.private_dns_zone_names
   create_public_zone              = var.create_public_dns_zone
   public_zone_name                = local.public_dns_zone_name
-  create_parent_delegation        = var.create_parent_dns_delegation
+  create_parent_delegation        = var.create_parent_dns_delegation && var.parent_dns_provider == "azure"
   parent_zone_name                = var.parent_dns_zone_name
   parent_zone_resource_group_name = var.parent_dns_resource_group_name
   delegation_record_name          = var.delegation_record_name

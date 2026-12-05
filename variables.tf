@@ -612,8 +612,8 @@ variable "dns_private_zone_resource_ids" {
 
 variable "create_parent_dns_delegation" {
   type        = bool
-  description = "Create an NS delegation record in an existing parent Azure DNS zone."
-  default     = false
+  description = "Create an NS delegation in the selected existing parent zone. Set false for manual delegation."
+  default     = true
 
   validation {
     condition     = !var.create_parent_dns_delegation || var.create_public_dns_zone
@@ -621,10 +621,59 @@ variable "create_parent_dns_delegation" {
   }
 }
 
+variable "parent_dns_provider" {
+  type        = string
+  description = "Provider for the existing parent DNS zone: route53 (default) or azure."
+  default     = "route53"
+  validation {
+    condition     = contains(["route53", "azure"], var.parent_dns_provider)
+    error_message = "parent_dns_provider must be route53 or azure."
+  }
+}
+
+variable "route53_region" {
+  type        = string
+  description = "AWS provider region for Route 53."
+  default     = "us-east-1"
+}
+
+variable "route53_access_key_id" {
+  type        = string
+  description = "AWS access key ID for Route 53 delegation; supply via TF_VAR_route53_access_key_id or protected tfvars."
+  default     = ""
+  sensitive   = true
+  validation {
+    condition     = !(var.create_parent_dns_delegation && var.parent_dns_provider == "route53") || length(trimspace(var.route53_access_key_id)) > 0
+    error_message = "Set route53_access_key_id when Route 53 delegation is enabled."
+  }
+}
+
+variable "route53_secret_access_key" {
+  type        = string
+  description = "AWS secret access key for Route 53 delegation; supply via TF_VAR_route53_secret_access_key or protected tfvars."
+  default     = ""
+  sensitive   = true
+  validation {
+    condition     = !(var.create_parent_dns_delegation && var.parent_dns_provider == "route53") || length(trimspace(var.route53_secret_access_key)) > 0
+    error_message = "Set route53_secret_access_key when Route 53 delegation is enabled."
+  }
+}
+
+variable "route53_session_token" {
+  type        = string
+  description = "Optional AWS session token for temporary Route 53 credentials; supply via TF_VAR_route53_session_token or protected tfvars."
+  default     = ""
+  sensitive   = true
+}
+
 variable "parent_dns_zone_name" {
   type        = string
-  description = "Existing parent public DNS zone name."
+  description = "Existing parent public DNS zone name in the selected provider."
   default     = ""
+  validation {
+    condition     = !var.create_parent_dns_delegation || can(regex("(?i)^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}\\.?$", var.parent_dns_zone_name))
+    error_message = "parent_dns_zone_name must be a valid public parent DNS zone name when delegation is enabled."
+  }
 }
 
 variable "parent_dns_resource_group_name" {

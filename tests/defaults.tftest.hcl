@@ -21,11 +21,25 @@ mock_provider "local" {}
 
 mock_provider "time" {}
 mock_provider "tls" {}
+mock_provider "aws" {
+  mock_data "aws_route53_zone" {
+    defaults = {
+      zone_id      = "Z123456"
+      name         = "example.com."
+      private_zone = false
+    }
+  }
+}
 
 variables {
-  admin_ssh_public_key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXvYtHqlCP+JZDOm4XYxCso0lz8V1cShlNnmzLVF6qA test"
-  admin_source_cidrs   = ["192.0.2.1/32"]
-  base_dns_domain      = "example.com"
+  admin_ssh_public_key           = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFXvYtHqlCP+JZDOm4XYxCso0lz8V1cShlNnmzLVF6qA test"
+  admin_source_cidrs             = ["192.0.2.1/32"]
+  base_dns_domain                = "example.com"
+  parent_dns_zone_name           = "example.com"
+  parent_dns_resource_group_name = "parent-rg"
+  delegation_record_name         = "test"
+  route53_access_key_id          = "test-access-key"
+  route53_secret_access_key      = "test-secret-key"
 }
 
 run "azure_cli_auth_requires_no_app_credentials" {
@@ -64,9 +78,55 @@ run "azure_cli_auth_requires_no_app_credentials" {
       output.resource_names.dns.public_zone == "test.example.com" &&
       contains(keys(output.resource_names.dns.private_vnet_links), "test.example.com") &&
       contains(keys(local.dns_private_zone_scopes), "managed:test.example.com") &&
-      contains(keys(local.dns_public_zone_scopes), "managed:test.example.com")
+      contains(keys(local.dns_public_zone_scopes), "managed:test.example.com") &&
+      data.aws_route53_zone.parent[0].name == "example.com" &&
+      length(aws_route53_record.delegation) == 1 &&
+      aws_route53_record.delegation[0].name == "test.example.com" &&
+      !aws_route53_record.delegation[0].allow_overwrite
     )
     error_message = "The default deployment must include networking, storage, a bootstrapped admin VM and VNet-linked application DNS zones."
+  }
+}
+
+run "route53_credentials_are_required" {
+  command = plan
+  variables {
+    prefix                    = "test"
+    route53_access_key_id     = ""
+    route53_secret_access_key = ""
+  }
+  expect_failures = [var.route53_access_key_id, var.route53_secret_access_key]
+}
+
+run "parent_zone_name_is_required" {
+  command = plan
+  variables {
+    prefix               = "test"
+    parent_dns_zone_name = ""
+  }
+  expect_failures = [var.parent_dns_zone_name]
+}
+
+run "route53_rejects_unrelated_parent" {
+  command = plan
+  variables {
+    prefix               = "test"
+    public_dns_zone_name = "test.other.example"
+  }
+  expect_failures = [aws_route53_record.delegation]
+}
+
+run "azure_parent_delegation_is_available" {
+  command = plan
+  variables {
+    prefix                    = "test"
+    parent_dns_provider       = "azure"
+    route53_access_key_id     = ""
+    route53_secret_access_key = ""
+  }
+  assert {
+    condition     = length(aws_route53_record.delegation) == 0 && output.resource_names.dns.delegation_name == "test"
+    error_message = "Azure delegation must remain available without AWS credentials."
   }
 }
 
@@ -133,6 +193,7 @@ run "legacy_zone_names_remain_explicitly_configurable" {
     base_dns_domain        = ""
     public_dns_zone_name   = "ccfazure.test.example.com"
     private_dns_zone_names = ["ccfazure.test.example.com"]
+    delegation_record_name = "ccfazure.test"
   }
 
   assert {
@@ -148,9 +209,10 @@ run "dns_flags_are_independent" {
   command = plan
 
   variables {
-    prefix                   = "test"
-    create_public_dns_zone   = false
-    create_private_dns_zones = true
+    prefix                       = "test"
+    create_public_dns_zone       = false
+    create_parent_dns_delegation = false
+    create_private_dns_zones     = true
   }
 
   assert {
@@ -186,8 +248,9 @@ run "public_dns_works_without_private_dns" {
 run "invalid_base_domain_is_rejected" {
   command = plan
   variables {
-    prefix          = "test"
-    base_dns_domain = "invalid..example"
+    prefix                       = "test"
+    base_dns_domain              = "invalid..example"
+    create_parent_dns_delegation = false
   }
   expect_failures = [var.base_dns_domain]
 }
@@ -195,8 +258,9 @@ run "invalid_base_domain_is_rejected" {
 run "derived_zone_name_accepts_maximum_length" {
   command = plan
   variables {
-    prefix          = "test"
-    base_dns_domain = join(".", [for n in [63, 63, 63, 56] : join("", [for i in range(n) : "a"])])
+    prefix                       = "test"
+    base_dns_domain              = join(".", [for n in [63, 63, 63, 56] : join("", [for i in range(n) : "a"])])
+    create_parent_dns_delegation = false
   }
   assert {
     condition     = length(output.public_dns_zone_name) == 253 && contains(keys(output.private_dns_zone_ids), output.public_dns_zone_name)
@@ -207,8 +271,9 @@ run "derived_zone_name_accepts_maximum_length" {
 run "derived_zone_name_rejects_excess_length" {
   command = plan
   variables {
-    prefix          = "test"
-    base_dns_domain = join(".", [for n in [63, 63, 63, 57] : join("", [for i in range(n) : "a"])])
+    prefix                       = "test"
+    base_dns_domain              = join(".", [for n in [63, 63, 63, 57] : join("", [for i in range(n) : "a"])])
+    create_parent_dns_delegation = false
   }
   expect_failures = [var.base_dns_domain]
 }
@@ -291,6 +356,7 @@ run "full_defaults_can_be_disabled" {
     create_storage_account       = false
     create_nfs_file_share        = false
     create_public_dns_zone       = false
+    create_parent_dns_delegation = false
     create_private_dns_zones     = false
     admin_ssh_public_key         = ""
     admin_source_cidrs           = []
