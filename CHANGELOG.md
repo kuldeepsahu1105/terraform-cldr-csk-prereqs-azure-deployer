@@ -13,7 +13,8 @@ Notable changes are grouped by date; this repository has no tagged releases yet.
 - Parent NS delegation is now enabled by default using Route 53 and requires
   explicit AWS credentials and parent zone name. Azure parent delegation
   remains available. Set `create_parent_dns_delegation = false` to preserve the
-  previous behavior.
+  previously disabled behavior; existing Azure-parent users must explicitly set
+  `parent_dns_provider = "azure"` to retain it.
 - Default resource group and network resource names use `<prefix>-awc-*`.
   The sample private subnet keys are now `private-1` and `private-2`. Existing
   deployments can see resource replacement and changed subnet state addresses;

@@ -125,7 +125,10 @@ For unattended automation, set `azure_authentication_mode = "service_principal"`
 
 ### Secret export runbook
 
-Keep non-secret feature configuration in `terraform.tfvars.dev`. Export secrets separately in the same terminal that runs Terraform.
+Keep non-secret feature configuration in `terraform.tfvars.dev`. Export Azure
+deployment and CCF robot secrets separately in the same terminal. Route 53
+credentials may instead be supplied in protected, untracked tfvars as described
+under [prefix-driven naming](#prefix-driven-naming).
 
 **Azure CLI mode (default): no deployment secret is exported**
 
@@ -273,6 +276,11 @@ when public zone creation is disabled. Existing deployments that previously
 relied on delegation being disabled should explicitly set it to false before
 upgrading. Review ownership and the plan before enabling delegation; do not
 import existing records without an approved ownership transfer.
+Existing Azure-parent delegation users must explicitly set
+`parent_dns_provider = "azure"` to preserve their current delegation; otherwise
+the new default changes the provider and can remove the Azure NS record.
+Inspect existing parent NS and DNSSEC DS records before delegating: a stale DS
+record can prevent resolution even when the new NS record is correct.
 
 **DNS migration:** Existing deployments that used the former derived name
 `ccfazure.<prefix>.<base_dns_domain>` must explicitly set

@@ -45,7 +45,9 @@ console output is redacted; never print, paste, or commit them.
 | Hosted CCF interface only | In addition to Azure authentication, export `TF_VAR_ccf_robot_access_key` and `TF_VAR_ccf_robot_secret_key` securely when `enable_hosted_ccf_registration = true`. These do not authenticate the Azure providers. |
 
 There is no `.env` loader: Terraform does not read `.env` automatically.
-Use tfvars for non-secret feature settings and environment variables for secrets.
+Use tfvars for non-secret feature settings and environment variables for Azure
+deployment and CCF robot secrets. Route 53 credentials may also be supplied in
+protected, untracked tfvars; see the DNS section below.
 `TF_VAR_ccf_robot_access_key` supplies the `ccf_robot_access_key` input;
 `TF_VAR_ccf_robot_secret_key` supplies `ccf_robot_secret_key`.
 `ARM_*` variables configure providers; they are not Terraform input overrides.
