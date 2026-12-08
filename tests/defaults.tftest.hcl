@@ -414,7 +414,8 @@ run "credential_handoff_defaults_enabled" {
 
   assert {
     condition = (
-      output.resource_names.resource_group == "test-awc-rg" &&
+      azurerm_resource_group.this[0].name == "test-awc-prereqs-rg" &&
+      output.resource_names.resource_group == "test-awc-prereqs-rg" &&
       output.resource_names.network.vnet == "test-awc-vnet" &&
       output.resource_names.network.private_subnets["private-1"] == "test-awc-private-1-snet" &&
       output.resource_names.network.private_subnets["private-2"] == "test-awc-private-2-snet" &&
@@ -516,7 +517,7 @@ run "explicit_name_overrides_are_preserved" {
     azure_subscription_id                 = "11111111-1111-1111-1111-111111111111"
     azure_tenant_id                       = "11111111-1111-1111-1111-111111111111"
     azure_client_id                       = "11111111-1111-1111-1111-111111111111"
-    resource_group_name                   = "shared-rg"
+    resource_group_name                   = "test-awc-rg"
     vnet_name                             = "shared-vnet"
     storage_account_name                  = "customstorage123"
     blob_container_name                   = "custom-container"
@@ -537,7 +538,8 @@ run "explicit_name_overrides_are_preserved" {
 
   assert {
     condition = (
-      output.resource_names.resource_group == "shared-rg" &&
+      azurerm_resource_group.this[0].name == "test-awc-rg" &&
+      output.resource_names.resource_group == "test-awc-rg" &&
       output.resource_names.network.vnet == "shared-vnet" &&
       output.resource_names.network.private_subnets["workers"] == "custom-workers-snet" &&
       output.resource_names.storage.storage_account == "customstorage123" &&
@@ -598,8 +600,8 @@ run "file_share_resource_group_uses_created_group" {
   assert {
     condition = (
       output.storage_file_share_name == "custom-share" &&
-      output.storage_file_share_resource_group_name == "test-awc-rg" &&
-      local.prerequisites.storage.file_share_resource_group_name == "test-awc-rg"
+      output.storage_file_share_resource_group_name == "test-awc-prereqs-rg" &&
+      local.prerequisites.storage.file_share_resource_group_name == "test-awc-prereqs-rg"
     )
     error_message = "The file share handoff must include its created storage account's resource group."
   }
@@ -636,10 +638,10 @@ run "ccf_nfs_share_creates_private_storage_handoff" {
   assert {
     condition = (
       output.storage_nfs_file_share_name == "test-ccf-data" &&
-      output.storage_nfs_file_share_resource_group_name == "test-awc-rg" &&
+      output.storage_nfs_file_share_resource_group_name == "test-awc-prereqs-rg" &&
       output.resource_names.storage.nfs_storage_account == "testnfs38c6cbd2" &&
       local.prerequisites.storage.nfs_file_share_name == "test-ccf-data" &&
-      local.prerequisites.storage.nfs_file_share_resource_group_name == "test-awc-rg"
+      local.prerequisites.storage.nfs_file_share_resource_group_name == "test-awc-prereqs-rg"
     )
     error_message = "The CCF NFS feature must create and report the dedicated private FileStorage share."
   }

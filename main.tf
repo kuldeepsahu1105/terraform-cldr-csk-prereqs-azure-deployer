@@ -1,5 +1,5 @@
 locals {
-  resource_group_name       = var.resource_group_name != "" ? var.resource_group_name : "${var.prefix}-awc-rg"
+  resource_group_name       = var.resource_group_name != "" ? var.resource_group_name : "${var.prefix}-awc-prereqs-rg"
   effective_subscription_id = data.azurerm_client_config.current.subscription_id
   effective_tenant_id       = data.azurerm_client_config.current.tenant_id
   default_dns_zone_name     = "${var.prefix}.${var.base_dns_domain}"

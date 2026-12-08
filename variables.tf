@@ -98,7 +98,7 @@ variable "create_resource_group" {
 
 variable "resource_group_name" {
   type        = string
-  description = "Resource group to create or reuse. Empty uses <prefix>-awc-rg when creating."
+  description = "Resource group to create or reuse. Empty uses <prefix>-awc-prereqs-rg when creating."
   default     = ""
 
   validation {

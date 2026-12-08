@@ -231,7 +231,7 @@ One validated lowercase `prefix` drives all default names and the `Prefix`/`Depl
 
 | Surface | Default pattern |
 |---|---|
-| Resource group / VNet | `<prefix>-awc-rg` / `<prefix>-awc-vnet` |
+| Resource group / VNet | `<prefix>-awc-prereqs-rg` / `<prefix>-awc-vnet` |
 | Subnets / NSGs | `<prefix>-awc-<map-key>-snet`, `<prefix>-awc-{private,public}-nsg` |
 | NAT / public IP | `<prefix>-awc-nat`, `<prefix>-awc-nat-pip` |
 | Bastion / admin VM | `<prefix>-bastion`, `<prefix>-admin-vm` and matching prefixed NIC/public IP |
@@ -240,6 +240,16 @@ One validated lowercase `prefix` drives all default names and the `Prefix`/`Depl
 | Entra application / secret label | `<prefix>-csk-workload`, `<prefix>-terraform-managed` |
 | Local artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
 | Generated SSH private key | `<prefix>-azure-bastion-ssh-key.pem` in the Terraform execution directory |
+
+**Existing deployments:** The previous default was `<prefix>-awc-rg`. Before
+planning with this version, set `resource_group_name` to the actual existing
+name (for example, `resource_group_name = "cskdemo-awc-rg"`). Keep
+`create_resource_group` unchanged to retain Terraform's existing ownership.
+Without that override, Terraform can plan to replace the resource group and
+dependent resources, potentially destroying data; a reused group instead
+requires its explicit name as before. Back up state and data and review the
+entire plan. Changing the name is not an in-place rename or automatic
+migration; plan any migration separately.
 
 Public and private application zones default to `<prefix>.<base_dns_domain>`; set `base_dns_domain` to an owned domain, or supply explicit `public_dns_zone_name` and `private_dns_zone_names` overrides. Set either `create_public_dns_zone` or `create_private_dns_zones` to false to opt out independently. Private DNS link names use `<prefix>-<zone-hash>-link`. The `resource_names` output reports effective names.
 

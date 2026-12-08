@@ -6,6 +6,12 @@ Notable changes are grouped by date; this repository has no tagged releases yet.
 
 ### Changed
 
+- New deployments default to `<prefix>-awc-prereqs-rg` for the resource
+  group. Existing deployments using the former `<prefix>-awc-rg` default
+  should explicitly set `resource_group_name` to their existing name before
+  planning, without changing `create_resource_group`. Otherwise the group and
+  dependent resources may be replaced with potential data loss; back up state
+  and data and review the entire plan before any migration.
 - Application public and private DNS zones remain enabled by default, but their
   derived name is now `<prefix>.<base_dns_domain>`. Existing deployments can
   preserve their previous names with explicit zone-name overrides; otherwise

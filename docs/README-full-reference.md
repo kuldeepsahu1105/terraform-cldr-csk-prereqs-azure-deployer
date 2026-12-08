@@ -348,7 +348,7 @@ The root module coordinates dependencies and tagging. Feature implementations li
 
 | Resource | Prefix-derived default |
 |---|---|
-| Resource group | `<prefix>-awc-rg` |
+| Resource group | `<prefix>-awc-prereqs-rg` |
 | VNet | `<prefix>-awc-vnet` |
 | Private/public subnet | `<prefix>-awc-<subnet-map-key>-snet` |
 | Private/public NSG | `<prefix>-awc-private-nsg`, `<prefix>-awc-public-nsg` |
@@ -360,6 +360,13 @@ The root module coordinates dependencies and tagging. Feature implementations li
 | Private DNS VNet link | `<prefix>-<8-char-zone-hash>-link` |
 | Entra app/password display | `<prefix>-csk-workload`, `<prefix>-terraform-managed` |
 | Artifacts | `<prefix>-csk-prereqs.json`, `<prefix>-cost-assumptions.txt`, `<prefix>-azure-credentials.json` |
+
+For existing deployments using the previous `<prefix>-awc-rg` default, set
+`resource_group_name` to the actual existing name before planning and keep
+`create_resource_group` unchanged. Otherwise Terraform can plan to replace the
+group and dependent resources, with potential data loss. Back up state and data,
+review the entire plan, and plan any migration separately; this is not an
+in-place rename. See the [migration note](../README.md#prefix-driven-naming).
 
 DNS zone names derive from an operator-supplied owned base domain unless explicitly overridden; delegation remains opt-in. Existing resource IDs retain their existing names. Common tags include `Prefix=<prefix>` and `Deployment=<prefix>-csk-prereqs` in addition to owner, environment, workload, and Terraform management tags.
 

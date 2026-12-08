@@ -44,7 +44,7 @@ overlap with on-premises, hub, peered, or Cloudera networks.
 |---|---|
 | Prefix | `cskdemo` |
 | Region | `eastus` |
-| Resource group | `cskdemo-awc-rg` |
+| Resource group | `cskdemo-awc-prereqs-rg` |
 | VNet | `cskdemo-awc-vnet`, `10.42.0.0/16` |
 | Private subnet 1 | `cskdemo-awc-private-1-snet`, `10.42.1.0/24` |
 | Private subnet 2 | `cskdemo-awc-private-2-snet`, `10.42.2.0/24` |
@@ -109,6 +109,11 @@ will use.
    nfs_private_endpoint_subnet_key = "private-2"
    nfs_file_share_quota_gb          = 100
    ```
+
+   For an existing deployment using the former `cskdemo-awc-rg` default,
+   set `resource_group_name = "cskdemo-awc-rg"` and leave
+   `create_resource_group` unchanged before planning. See the
+   [migration warning](../README.md#prefix-driven-naming).
 
    Review `admin_source_cidrs`. Set `base_dns_domain` to an owned domain for
    the default application DNS zones, or explicitly provide both zone names.
@@ -176,7 +181,7 @@ same example names and CIDRs from [Shared example inputs](#shared-example-inputs
    administrator to grant the operator resource-creation permissions, the
    approved Entra app-registration permissions, and subscription role-assignment
    permission.
-2. In **Resource groups**, create `cskdemo-awc-rg` in `eastus`.
+2. In **Resource groups**, create `cskdemo-awc-prereqs-rg` in `eastus`.
 3. In **Virtual networks**, create `cskdemo-awc-vnet` with address space
    `10.42.0.0/16` and two subnets: `cskdemo-awc-private-1-snet`
    (`10.42.1.0/24`) and `cskdemo-awc-private-2-snet` (`10.42.2.0/24`).
@@ -234,7 +239,7 @@ TENANT_ID="$(az account show --query tenantId -o tsv)"
 
 PREFIX="cskdemo"
 LOCATION="eastus"
-RESOURCE_GROUP="${PREFIX}-awc-rg"
+RESOURCE_GROUP="${PREFIX}-awc-prereqs-rg"
 VNET="${PREFIX}-awc-vnet"
 VNET_CIDR="10.42.0.0/16"
 SUBNET1="${PREFIX}-awc-private-1-snet"
