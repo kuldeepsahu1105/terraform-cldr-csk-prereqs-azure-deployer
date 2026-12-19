@@ -141,8 +141,17 @@ will use.
    `create_vnet = false`, set `existing_vnet_name` and its resource group, and
    provide at least two private/public subnet entries with full resource IDs.
    Set `manage_subnet_nsg_associations = false` if another team owns those
-   subnet associations. If the private endpoint subnet key differs, update
-   `nfs_private_endpoint_subnet_key`.
+   subnet associations. Nonempty `public_ingress_cidrs` still makes Terraform
+   manage public associations, and a conflicting NSG must be resolved through
+   an explicit ownership decision. Changing that flag from true to false plans
+   to remove private associations already managed in this state. Check current
+   associations and coordinate ownership before apply or destroy; external
+   changes between plan and apply or destroy are not protected. If the private
+   endpoint subnet key differs, update `nfs_private_endpoint_subnet_key`.
+   Access from `public_ingress_cidrs` to NFS requires an existing private route,
+   private DNS, and externally managed access for TCP 2049. Enable subnet
+   private-endpoint NSG network policies if that external NSG must filter the
+   endpoint; this configuration does not modify those external controls.
 
 3. Initialize, validate, and review the plan before applying:
 

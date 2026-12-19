@@ -208,7 +208,7 @@ private_subnets = {
 }
 ```
 
-Set `manage_subnet_nsg_associations = false` when reused subnets already have centrally managed NSGs. Terraform cannot attach two NSGs to one subnet. Configure at least two actual subnets for CCF and supply their full IDs. NAT does not provide routes to the internal Cloudera network.
+Set `manage_subnet_nsg_associations = false` when reused subnets have centrally managed NSGs. Terraform cannot attach two NSGs to one subnet. With nonempty `public_ingress_cidrs`, Terraform still manages the public subnet association; a conflicting existing NSG blocks the operation and requires an explicit ownership decision. Configure at least two actual subnets for CCF and supply their full IDs. NAT does not provide routes to the internal Cloudera network.
 
 The default public NSG permits SSH and HTTPS from the four configured Cloudera
 VPN gateway CIDRs; override `admin_source_cidrs` for your environment. It does
@@ -221,9 +221,26 @@ every subnet using the managed public NSG, including SSH, HTTP, HTTPS and
 Kubernetes NLB ports. This is broader than `admin_source_cidrs`; only supply
 trusted ranges, and note that a `/0` grants access from all addresses of that
 IP family. The default empty list adds no rule. NIC NSGs and other network
-controls still apply. Existing NSG associations are unchanged: if
-`manage_subnet_nsg_associations = false`, arrange approved associations
-separately or the new rules may not apply to the subnets.
+controls still apply. Nonempty ingress CIDRs cause Terraform to manage the
+public NSG associations even when `manage_subnet_nsg_associations = false`;
+the private associations remain unmanaged in that mode. Terraform does not
+silently replace an existing different NSG. A pre-existing association to the
+same NSG must be explicitly imported before Terraform can own it. When both the
+association flag is false and the CIDR list becomes empty, Terraform plans to
+remove its public association; review the plan and coordinate ownership before
+applying or destroying. Changes to externally managed associations require
+separate operator coordination. Azure's association resource cannot protect
+against an external NSG change between a plan and an apply or destroy; check
+the current association and coordinate exclusive ownership first. Switching
+`manage_subnet_nsg_associations` from true to false also plans to remove any
+private associations already owned by this Terraform state.
+
+The NFS share is private: permitting access from `public_ingress_cidrs` requires
+an existing private route (VPN, ExpressRoute or peering), private DNS and an
+externally managed rule allowing TCP 2049 to the NFS private endpoint. If an
+NSG is to filter that endpoint, its subnet must have private-endpoint NSG
+network policies enabled. This configuration does not modify externally managed
+NFS subnet NSGs or policies and does not create a public NFS route.
 
 ## Prefix-driven naming
 

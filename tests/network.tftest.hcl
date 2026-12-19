@@ -1,4 +1,22 @@
-mock_provider "azurerm" {}
+mock_provider "azurerm" {
+  mock_data "azurerm_subnet" {
+    override_during = plan
+    defaults = {
+      network_security_group_id = ""
+    }
+  }
+  mock_resource "azurerm_subnet" {
+    defaults = {
+      id = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/virtualNetworks/test-vnet/subnets/public"
+    }
+  }
+  mock_resource "azurerm_network_security_group" {
+    override_during = plan
+    defaults = {
+      id = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/networkSecurityGroups/test-awc-public-nsg"
+    }
+  }
+}
 
 variables {
   prefix                            = "test"
@@ -85,6 +103,27 @@ run "public_ingress_restricts_ipv4_and_ipv6" {
 }
 
 run "public_ingress_works_with_unmanaged_associations" {
+  command = apply
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    public_ingress_cidrs    = ["192.0.2.0/24"]
+    manage_nsg_associations = false
+    enable_nat_gateway      = false
+  }
+  assert {
+    condition = (
+      length(azurerm_subnet_network_security_group_association.public) == 1 &&
+      length(azurerm_subnet_network_security_group_association.private) == 0 &&
+      length([for rule in azurerm_network_security_group.public[0].security_rule : rule if rule.name == "AllowPublicIngressIPv4"]) == 1 &&
+      length([for rule in azurerm_network_security_group.public[0].security_rule : rule if rule.name == "AllowPublicIngressIPv6"]) == 0
+    )
+    error_message = "IPv4 ingress must associate the public NSG without changing private associations or adding an IPv6 rule."
+  }
+}
+
+run "public_ingress_rerun_preserves_association" {
   command = plan
   module {
     source = "./modules/network"
@@ -92,13 +131,61 @@ run "public_ingress_works_with_unmanaged_associations" {
   variables {
     public_ingress_cidrs    = ["192.0.2.0/24"]
     manage_nsg_associations = false
+    enable_nat_gateway      = false
+  }
+  override_data {
+    target          = data.azurerm_subnet.public_association["public-1"]
+    override_during = plan
+    values = {
+      network_security_group_id = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/networkSecurityGroups/test-awc-public-nsg"
+    }
   }
   assert {
     condition = (
-      length(azurerm_subnet_network_security_group_association.public) == 0 &&
-      length([for rule in azurerm_network_security_group.public[0].security_rule : rule if rule.name == "AllowPublicIngressIPv4"]) == 1 &&
-      length([for rule in azurerm_network_security_group.public[0].security_rule : rule if rule.name == "AllowPublicIngressIPv6"]) == 0
+      length(azurerm_subnet_network_security_group_association.public) == 1 &&
+      length(azurerm_subnet_network_security_group_association.private) == 0 &&
+      data.azurerm_subnet.public_association["public-1"].network_security_group_id == azurerm_network_security_group.public[0].id
     )
-    error_message = "Adding IPv4 ingress must not take ownership of disabled NSG associations or add an IPv6 rule."
+    error_message = "A repeated plan must retain the managed public association without managing private associations."
   }
+}
+
+run "no_ingress_leaves_unmanaged_associations_alone" {
+  command = plan
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    manage_nsg_associations = false
+  }
+  assert {
+    condition     = length(azurerm_subnet_network_security_group_association.public) == 0 && length(azurerm_subnet_network_security_group_association.private) == 0
+    error_message = "With no ingress and association management disabled, no subnet association is created."
+  }
+}
+
+run "existing_different_public_nsg_is_rejected" {
+  command = apply
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    public_ingress_cidrs    = ["192.0.2.0/24"]
+    manage_nsg_associations = false
+    enable_nat_gateway      = false
+    public_subnets = {
+      public-1 = {
+        existing_id = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/virtualNetworks/test-vnet/subnets/public"
+      }
+    }
+  }
+  override_data {
+    target          = data.azurerm_subnet.public_association["public-1"]
+    override_during = plan
+    values = {
+      id                        = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/virtualNetworks/test-vnet/subnets/public"
+      network_security_group_id = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/networkSecurityGroups/other"
+    }
+  }
+  expect_failures = [azurerm_subnet_network_security_group_association.public["public-1"]]
 }

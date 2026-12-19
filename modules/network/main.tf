@@ -173,11 +173,33 @@ resource "azurerm_subnet_network_security_group_association" "private" {
   network_security_group_id = azurerm_network_security_group.private.id
 }
 
+data "azurerm_subnet" "public_association" {
+  for_each = var.manage_nsg_associations || length(var.public_ingress_cidrs) > 0 ? var.public_subnets : {}
+
+  name                 = each.value.existing_id != "" ? try(split("/", each.value.existing_id)[10], "") : azurerm_subnet.public[each.key].name
+  virtual_network_name = each.value.existing_id != "" ? try(split("/", each.value.existing_id)[8], "") : azurerm_subnet.public[each.key].virtual_network_name
+  resource_group_name  = each.value.existing_id != "" ? try(split("/", each.value.existing_id)[4], "") : azurerm_subnet.public[each.key].resource_group_name
+}
+
 resource "azurerm_subnet_network_security_group_association" "public" {
-  for_each = var.manage_nsg_associations && length(var.public_subnets) > 0 ? local.public_subnet_ids : {}
+  for_each = var.manage_nsg_associations || length(var.public_ingress_cidrs) > 0 ? local.public_subnet_ids : {}
 
   subnet_id                 = each.value
   network_security_group_id = azurerm_network_security_group.public[0].id
+
+  lifecycle {
+    precondition {
+      condition = (
+        try(trimspace(data.azurerm_subnet.public_association[each.key].network_security_group_id), "") == "" ||
+        try(lower(data.azurerm_subnet.public_association[each.key].network_security_group_id), "") == lower(azurerm_network_security_group.public[0].id)
+      )
+      error_message = "The public subnet already has a different NSG. Do not replace it; coordinate an explicit association ownership change before proceeding."
+    }
+    precondition {
+      condition     = var.public_subnets[each.key].existing_id == "" || lower(data.azurerm_subnet.public_association[each.key].id) == lower(each.value)
+      error_message = "The public subnet ID must identify a subnet in the active Azure subscription."
+    }
+  }
 }
 
 resource "azurerm_public_ip" "nat" {

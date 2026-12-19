@@ -1,4 +1,9 @@
 mock_provider "azurerm" {
+  mock_data "azurerm_subnet" {
+    defaults = {
+      network_security_group_id = ""
+    }
+  }
   mock_data "azurerm_client_config" {
     defaults = {
       subscription_id = "11111111-1111-1111-1111-111111111111"
