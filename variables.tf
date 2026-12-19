@@ -1,6 +1,10 @@
+## =============================================================================
+## DEPLOYMENT IDENTITY AND AZURE AUTHENTICATION
+## =============================================================================
+
 variable "prefix" {
   type        = string
-  description = "Lowercase deployment prefix used in resource names."
+  description = "Required deployment identity. Update once per environment; it derives default resource names and artifact filenames."
 
   validation {
     condition     = can(regex("^[a-z][a-z0-9-]{2,14}[a-z0-9]$", var.prefix))
@@ -10,25 +14,25 @@ variable "prefix" {
 
 variable "location" {
   type        = string
-  description = "Azure region for resources."
+  description = "Required Azure region used for created resources."
   default     = "eastus"
 }
 
 variable "owner" {
   type        = string
-  description = "Owner tag applied to managed resources."
+  description = "Optional owner tag. Update to identify the team responsible for managed resources."
   default     = "platform-team"
 }
 
 variable "tags" {
   type        = map(string)
-  description = "Additional tags applied to managed resources."
+  description = "Optional additional tags applied to managed resources."
   default     = {}
 }
 
 variable "azure_authentication_mode" {
   type        = string
-  description = "Provider authentication mode: azure_cli uses the active az login; service_principal uses explicit variables or ARM_* environment variables."
+  description = "Choose exactly one provider authentication mode: azure_cli uses the active az login; service_principal uses explicit variables or ARM_* environment variables."
   default     = "azure_cli"
 
   validation {
@@ -39,7 +43,7 @@ variable "azure_authentication_mode" {
 
 variable "azure_subscription_id" {
   type        = string
-  description = "Optional Azure subscription ID. In azure_cli mode, set ARM_SUBSCRIPTION_ID from az account show; in service_principal mode it may also come from ARM_SUBSCRIPTION_ID."
+  description = "Optional Azure subscription UUID. Prefer ARM_SUBSCRIPTION_ID; otherwise set a real UUID. Use literal null, never an empty string, to omit it."
   default     = null
   nullable    = true
 
@@ -54,7 +58,7 @@ variable "azure_subscription_id" {
 
 variable "azure_tenant_id" {
   type        = string
-  description = "Optional Microsoft Entra tenant ID. Azure CLI mode discovers it from the active account; service-principal mode may use ARM_TENANT_ID."
+  description = "Optional Microsoft Entra tenant UUID. Azure CLI can discover it and service-principal mode can use ARM_TENANT_ID. Use literal null, never an empty string, to omit it."
   default     = null
   nullable    = true
 
@@ -69,7 +73,7 @@ variable "azure_tenant_id" {
 
 variable "azure_client_id" {
   type        = string
-  description = "Optional deployment service-principal client ID. Not used in azure_cli mode; service-principal mode may use ARM_CLIENT_ID."
+  description = "Optional deployment service-principal client UUID. Not used in azure_cli mode; prefer ARM_CLIENT_ID in service-principal mode. Use literal null, never an empty string, to omit it."
   default     = null
   nullable    = true
 
@@ -84,15 +88,19 @@ variable "azure_client_id" {
 
 variable "azure_client_secret" {
   type        = string
-  description = "Optional deployment service-principal secret. Not used in azure_cli mode; prefer ARM_CLIENT_SECRET in service-principal mode."
+  description = "Optional deployment service-principal credential. Not used in azure_cli mode; prefer ARM_CLIENT_SECRET and keep this literal null rather than using an empty string or storing a secret in tfvars."
   sensitive   = true
   default     = null
   nullable    = true
 }
 
+## =============================================================================
+## RESOURCE GROUP AND NETWORK
+## =============================================================================
+
 variable "create_resource_group" {
   type        = bool
-  description = "Create the resource group; otherwise reuse resource_group_name."
+  description = "Keep true to create a resource group. Set false only to reuse resource_group_name."
   default     = true
 }
 
@@ -109,7 +117,7 @@ variable "resource_group_name" {
 
 variable "create_vnet" {
   type        = bool
-  description = "Create a VNet; otherwise reuse existing_vnet_name."
+  description = "Keep true to create a VNet. Set false only to reuse existing_vnet_name."
   default     = true
 }
 
@@ -121,7 +129,7 @@ variable "vnet_name" {
 
 variable "existing_vnet_name" {
   type        = string
-  description = "Existing VNet name when create_vnet is false."
+  description = "Conditional. Required when create_vnet=false; leave empty when creating the VNet."
   default     = ""
 
   validation {
@@ -132,13 +140,13 @@ variable "existing_vnet_name" {
 
 variable "existing_vnet_resource_group_name" {
   type        = string
-  description = "Resource group containing an existing VNet. Empty uses resource_group_name."
+  description = "Conditional existing-VNet resource group override. Leave empty to use resource_group_name."
   default     = ""
 }
 
 variable "vnet_address_space" {
   type        = list(string)
-  description = "Address spaces for a created VNet."
+  description = "Review before apply. Address spaces used only for a created VNet."
   default     = ["10.42.0.0/16"]
 
   validation {
@@ -161,7 +169,7 @@ variable "private_subnets" {
       actions = optional(list(string), [])
     })), [])
   }))
-  description = "Private subnets to create or reuse. Set exactly one of address_prefixes or existing_id per entry."
+  description = "Review before apply. For each private subnet choose exactly one mode: set address_prefixes to create it, or existing_id to reuse it."
   default = {
     private-1 = {
       address_prefixes = ["10.42.1.0/24"]
@@ -224,7 +232,7 @@ variable "enable_nat_gateway" {
 
 variable "nat_gateway_idle_timeout_minutes" {
   type        = number
-  description = "NAT Gateway TCP idle timeout."
+  description = "Optional NAT Gateway TCP idle timeout. Update only when enable_nat_gateway=true and workload requirements differ from the default."
   default     = 10
 
   validation {
@@ -235,7 +243,7 @@ variable "nat_gateway_idle_timeout_minutes" {
 
 variable "manage_subnet_nsg_associations" {
   type        = bool
-  description = "Associate module-created NSGs with all configured subnets, including reused subnet IDs."
+  description = "Keep true to associate module-created NSGs with configured created and reused subnets. Set false only when associations are managed externally."
   default     = true
 }
 
@@ -264,7 +272,7 @@ variable "private_inbound_rules" {
     source_address_prefixes    = list(string)
     destination_address_prefix = optional(string, "*")
   }))
-  description = "Explicit inbound rules for the private subnet NSG."
+  description = "Optional explicit inbound rules for the private subnet NSG. Leave [] to add none; populate only with approved ports and source CIDRs."
   default     = []
 
   validation {
@@ -281,15 +289,19 @@ variable "private_inbound_rules" {
   }
 }
 
+## =============================================================================
+## OPTIONAL ADMINISTRATIVE ACCESS
+## =============================================================================
+
 variable "create_azure_bastion" {
   type        = bool
-  description = "Create Azure Bastion and its required AzureBastionSubnet."
+  description = "Keep false for no Azure Bastion. Set true to create Bastion and its required AzureBastionSubnet."
   default     = false
 }
 
 variable "azure_bastion_subnet_cidr" {
   type        = string
-  description = "CIDR for AzureBastionSubnet; Azure requires /26 or larger."
+  description = "Conditional AzureBastionSubnet CIDR. Review when create_azure_bastion=true; Azure requires /26 or larger."
   default     = "10.42.250.0/26"
 
   validation {
@@ -389,6 +401,10 @@ variable "admin_source_cidrs" {
   }
 }
 
+## =============================================================================
+## OPTIONAL STORAGE
+## =============================================================================
+
 variable "create_storage_account" {
   type        = bool
   description = "Create an encrypted StorageV2 account for downstream CCF/AWC artifacts."
@@ -397,7 +413,7 @@ variable "create_storage_account" {
 
 variable "storage_account_name" {
   type        = string
-  description = "Globally unique storage account name. Empty derives a deterministic name from prefix and subscription."
+  description = "Optional globally unique storage account name. Leave empty to derive a deterministic name from prefix and subscription."
   default     = ""
 
   validation {
@@ -408,7 +424,7 @@ variable "storage_account_name" {
 
 variable "create_blob_container" {
   type        = bool
-  description = "Create a private blob container in the managed storage account."
+  description = "Conditional storage choice. Keep true to create a private blob container when create_storage_account=true."
   default     = true
 }
 
@@ -425,7 +441,7 @@ variable "blob_container_name" {
 
 variable "create_file_share" {
   type        = bool
-  description = "Create an Azure Files share in the managed storage account."
+  description = "Conditional storage choice. Keep false for no Azure Files share; set true only when create_storage_account=true and a share is required."
   default     = false
 }
 
@@ -517,7 +533,7 @@ variable "nfs_private_dns_zone_id" {
 
 variable "storage_allowed_subnet_keys" {
   type        = list(string)
-  description = "Private subnet keys allowed through the storage firewall. Empty permits Azure network access."
+  description = "Optional private_subnets keys allowed through the storage firewall. Leave [] for the module's default Azure network access."
   default     = []
 
   validation {
@@ -678,15 +694,19 @@ variable "parent_dns_zone_name" {
 
 variable "parent_dns_resource_group_name" {
   type        = string
-  description = "Resource group containing the parent public DNS zone."
+  description = "Conditional resource group containing the parent public DNS zone, used when create_parent_dns_delegation=true."
   default     = ""
 }
 
 variable "delegation_record_name" {
   type        = string
-  description = "Child label to delegate in the parent zone, for example csk."
+  description = "Conditional child label delegated in the parent zone, for example csk."
   default     = ""
 }
+
+## =============================================================================
+## DOWNSTREAM WORKLOAD IDENTITY AND CREDENTIAL HANDOFF
+## =============================================================================
 
 variable "create_workload_identity" {
   type        = bool
@@ -696,13 +716,13 @@ variable "create_workload_identity" {
 
 variable "workload_identity_display_name" {
   type        = string
-  description = "Entra application display name. Empty uses <prefix>-csk-workload."
+  description = "Optional Entra application display-name override. Leave empty to use <prefix>-csk-workload."
   default     = ""
 }
 
 variable "workload_identity_additional_owner_object_ids" {
   type        = set(string)
-  description = "Additional Microsoft Entra object IDs that own the workload application. The authenticated deployer principal is always included and duplicates are removed."
+  description = "Optional additional Microsoft Entra owner UUIDs for team or break-glass access. The authenticated deployer is always included and duplicates are removed."
   default     = []
 
   validation {
@@ -722,7 +742,7 @@ variable "workload_identity_role_names" {
 
 variable "workload_identity_scope" {
   type        = string
-  description = "Role assignment scope. Empty defaults to the current Azure subscription; set a resource group/resource ID for narrower scope."
+  description = "Authorization scope. Leave empty for the current Azure subscription, or set a resource group/resource ID for narrower scope."
   default     = ""
 
   validation {
@@ -733,7 +753,7 @@ variable "workload_identity_scope" {
 
 variable "create_workload_identity_secret" {
   type        = bool
-  description = "Create a service principal password. Enabled by default; the secret is stored in sensitive Terraform state and the default local credential bundle."
+  description = "Security choice. Enabled by default to create a service-principal password stored in sensitive Terraform state; set false for a no-secret posture and also disable the local credential bundle."
   default     = true
 
   validation {
@@ -767,7 +787,7 @@ variable "workload_identity_secret_display_name" {
 
 variable "write_local_azure_credentials" {
   type        = bool
-  description = "Write the local mode-0600 Azure workload credential bundle. Enabled by default; the plaintext file contains a client secret and must be secured, transferred, rotated, and deleted."
+  description = "Security choice. Enabled by default to write a mode-0600 plaintext credential bundle; secure, transfer, rotate, and delete it, or set false for no local credential file."
   default     = true
 
   validation {
@@ -779,6 +799,10 @@ variable "write_local_azure_credentials" {
   }
 }
 
+## =============================================================================
+## OPTIONAL HOSTED CCF REGISTRATION HANDOFF
+## =============================================================================
+
 variable "enable_hosted_ccf_registration" {
   type        = bool
   description = "Enable the optional hosted/managed CCF cloud-credential registration interface."
@@ -787,7 +811,7 @@ variable "enable_hosted_ccf_registration" {
 
 variable "hosted_ccf_mode" {
   type        = string
-  description = "Registration mode: manual or contract. Neither makes a network call until an authoritative CCF API contract is available."
+  description = "Choose one registration handoff mode: manual or contract. Neither makes a network call until an authoritative CCF API contract is available."
   default     = "manual"
 
   validation {
@@ -798,33 +822,33 @@ variable "hosted_ccf_mode" {
 
 variable "ccf_base_url" {
   type        = string
-  description = "Hosted CCF base URL."
+  description = "Conditional hosted CCF base URL. Populate only when enable_hosted_ccf_registration=true."
   default     = ""
 }
 
 variable "ccf_domain" {
   type        = string
-  description = "Hosted CCF domain or organization identifier."
+  description = "Conditional hosted CCF domain or organization identifier. Populate only when registration is enabled."
   default     = ""
 }
 
 variable "ccf_robot_access_key" {
   type        = string
-  description = "Hosted CCF robot access key."
+  description = "Conditional hosted CCF robot access key. Prefer a TF_VAR environment variable or secret store over tfvars."
   sensitive   = true
   default     = ""
 }
 
 variable "ccf_robot_secret_key" {
   type        = string
-  description = "Hosted CCF robot secret key."
+  description = "Conditional hosted CCF robot secret credential. Keep it out of tfvars and provide it through a secure TF_VAR environment variable or secret store."
   sensitive   = true
   default     = ""
 }
 
 variable "ccf_cloud_credential_name" {
   type        = string
-  description = "Hosted CCF cloud credential display name."
+  description = "Conditional hosted CCF cloud credential display name, used only when registration is enabled."
   default     = ""
 }
 
@@ -854,20 +878,24 @@ variable "ccf_registration_payload_json" {
   default     = ""
 }
 
+## =============================================================================
+## GENERATED ARTIFACTS
+## =============================================================================
+
 variable "write_csk_prereqs_json" {
   type        = bool
-  description = "Write a non-secret prerequisites JSON artifact."
+  description = "Keep true to write the non-secret prerequisites JSON artifact. Set false when another process owns artifact generation."
   default     = true
 }
 
 variable "write_cost_report" {
   type        = bool
-  description = "Write a human-readable cost/assumption report without making pricing API calls."
+  description = "Keep true to write the human-readable cost/assumption report without pricing API calls. Set false when another process owns it."
   default     = true
 }
 
 variable "artifact_directory" {
   type        = string
-  description = "Directory for generated local artifacts."
+  description = "Optional directory for generated local artifacts. Leave as . to use the current working directory."
   default     = "."
 }
