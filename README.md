@@ -219,10 +219,13 @@ Set `public_ingress_cidrs` to an explicit list of approved IPv4 and/or IPv6
 CIDRs to add inbound rules allowing **all IP protocols and all ports** to
 every subnet using the managed public NSG, including SSH, HTTP, HTTPS and
 Kubernetes NLB ports. This is broader than `admin_source_cidrs`; only supply
-trusted ranges, and note that a `/0` grants access from all addresses of that
-IP family. The default empty list adds no rule. NIC NSGs and other network
-controls still apply. Nonempty ingress CIDRs cause Terraform to manage the
-public NSG associations even when `manage_subnet_nsg_associations = false`;
+trusted ranges. Unrestricted IPv4 and IPv6 `/0` networks are rejected in
+`public_ingress_cidrs`, `admin_source_cidrs`, and private inbound rule sources.
+This does not prevent the wildcard `*` or Azure service tags in private rules;
+review those separately. See the [security review](docs/security-audit.md) for
+its scope and remaining risks. The default empty list adds no rule. NIC NSGs
+and other network controls still apply. Nonempty ingress CIDRs cause Terraform
+to manage the public NSG associations even when `manage_subnet_nsg_associations = false`;
 the private associations remain unmanaged in that mode. Terraform does not
 silently replace an existing different NSG. A pre-existing association to the
 same NSG must be explicitly imported before Terraform can own it. When both the

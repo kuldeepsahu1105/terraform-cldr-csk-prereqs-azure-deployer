@@ -89,7 +89,7 @@ manage_subnet_nsg_associations = true
 
 enable_nat_gateway = true
 # Optional: add all-protocol, all-port ingress to the public NSG from
-# explicitly approved CIDRs. Empty adds no rule; do not use /0 unintentionally.
+# explicitly approved CIDRs. Empty adds no rule; IPv4 and IPv6 /0 are rejected.
 public_ingress_cidrs = []
 
 # Public jump VM. Empty public key generates <prefix>-azure-bastion-ssh-key.pem

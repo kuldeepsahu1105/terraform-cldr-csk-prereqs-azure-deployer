@@ -292,6 +292,86 @@ run "invalid_public_ingress_cidr_is_rejected" {
   expect_failures = [var.public_ingress_cidrs]
 }
 
+run "unrestricted_ipv4_public_ingress_is_rejected" {
+  command = plan
+  variables {
+    prefix               = "test"
+    public_ingress_cidrs = ["192.0.2.0/24", "0.0.0.0/0"]
+  }
+  expect_failures = [var.public_ingress_cidrs]
+}
+
+run "unrestricted_ipv4_admin_source_is_rejected" {
+  command = plan
+  variables {
+    prefix             = "test"
+    admin_source_cidrs = ["192.0.2.1/32", "203.0.113.1/0"]
+  }
+  expect_failures = [var.admin_source_cidrs]
+}
+
+run "unrestricted_ipv6_public_ingress_is_rejected" {
+  command = plan
+  variables {
+    prefix               = "test"
+    public_ingress_cidrs = ["::/0"]
+  }
+  expect_failures = [var.public_ingress_cidrs]
+}
+
+run "unrestricted_ipv6_admin_source_is_rejected" {
+  command = plan
+  variables {
+    prefix             = "test"
+    admin_source_cidrs = ["2001:db8::1/0"]
+  }
+  expect_failures = [var.admin_source_cidrs]
+}
+
+run "unrestricted_ipv6_private_rule_is_rejected" {
+  command = plan
+  variables {
+    prefix = "test"
+    private_inbound_rules = [{
+      name                    = "test"
+      priority                = 200
+      destination_port_ranges = ["443"]
+      source_address_prefixes = ["VirtualNetwork", "::/0"]
+    }]
+  }
+  expect_failures = [var.private_inbound_rules]
+}
+
+run "unrestricted_ipv4_private_rule_is_rejected" {
+  command = plan
+  variables {
+    prefix = "test"
+    private_inbound_rules = [{
+      name                    = "test"
+      priority                = 200
+      destination_port_ranges = ["443"]
+      source_address_prefixes = ["VirtualNetwork", "0.0.0.0/0"]
+    }]
+  }
+  expect_failures = [var.private_inbound_rules]
+}
+
+run "restricted_inbound_sources_are_accepted" {
+  command = plan
+  variables {
+    prefix               = "test"
+    admin_source_cidrs   = ["192.0.2.0/24"]
+    public_ingress_cidrs = ["198.51.100.0/24", "2001:db8::/32"]
+    private_inbound_rules = [{
+      name                       = "test"
+      priority                   = 200
+      destination_port_ranges    = ["443"]
+      source_address_prefixes    = ["VirtualNetwork", "203.0.113.0/24"]
+      destination_address_prefix = "0.0.0.0/0"
+    }]
+  }
+}
+
 run "public_ingress_requires_public_subnet" {
   command = plan
   variables {

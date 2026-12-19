@@ -259,6 +259,11 @@ variable "public_ingress_cidrs" {
     )
     error_message = "public_ingress_cidrs must contain valid IPv4 or IPv6 CIDRs and requires at least one public subnet when nonempty."
   }
+
+  validation {
+    condition     = alltrue([for cidr in var.public_ingress_cidrs : !try(can(cidrhost(cidr, 0)) && tonumber(split("/", cidr)[1]) == 0, false)])
+    error_message = "public_ingress_cidrs must not contain an unrestricted IPv4 or IPv6 /0 network."
+  }
 }
 
 variable "private_inbound_rules" {
@@ -286,6 +291,16 @@ variable "private_inbound_rules" {
       ])
     )
     error_message = "Private NSG priorities must be unique and between 100-4096; port and source lists must not be empty."
+  }
+
+  validation {
+    condition = alltrue(flatten([
+      for rule in var.private_inbound_rules : [
+        for source in rule.source_address_prefixes :
+        !try(can(cidrhost(source, 0)) && tonumber(split("/", source)[1]) == 0, false)
+      ]
+    ]))
+    error_message = "private_inbound_rules source_address_prefixes must not contain an unrestricted IPv4 or IPv6 /0 network."
   }
 }
 
@@ -398,6 +413,11 @@ variable "admin_source_cidrs" {
       alltrue([for cidr in var.admin_source_cidrs : can(cidrhost(cidr, 0))])
     )
     error_message = "admin_source_cidrs must contain valid CIDRs and must not be empty when admin_vm_public_ip is true."
+  }
+
+  validation {
+    condition     = alltrue([for cidr in var.admin_source_cidrs : !try(can(cidrhost(cidr, 0)) && tonumber(split("/", cidr)[1]) == 0, false)])
+    error_message = "admin_source_cidrs must not contain an unrestricted IPv4 or IPv6 /0 network."
   }
 }
 
