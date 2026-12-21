@@ -1,6 +1,6 @@
 # Azure prerequisites for CSK, CCF & AWC
 
-Deploy Azure networking, DNS, storage and identity before installing Cloudera.
+Deploy Azure networking, DNS, storage and identity before installing Cloudera Anywhere Cloud.
 
 **Author & maintainer: Kuldeep Sahu**
 
