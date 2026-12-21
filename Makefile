@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check init validate dashboard-test bootstrap-test dns-test route53-test test check docs cost-report test-cost-report yaml-test plan apply
+.PHONY: fmt fmt-check init validate dashboard-test bootstrap-test dns-test route53-test test check docs cost-report test-cost-report yaml-test teardown-test plan apply
 
 PYTHON ?= python3
 PREFIX ?=
@@ -38,6 +38,9 @@ bootstrap-test:
 yaml-test:
 	$(PYTHON) -m unittest discover -s tests -p 'test_yaml_workflow.py' -v
 
+teardown-test:
+	$(PYTHON) -m unittest discover -s tests -p 'test_teardown_override.py' -v
+
 dns-test:
 	bash tests/ccf-dns-azure.sh
 	bash tests/ccf-dns-route53.sh
@@ -47,7 +50,7 @@ route53-test:
 	terraform -chdir=route53-delegation validate
 	terraform -chdir=route53-delegation test
 
-test: dashboard-test bootstrap-test dns-test test-cost-report yaml-test
+test: dashboard-test bootstrap-test dns-test test-cost-report yaml-test teardown-test
 	terraform test
 
 check: fmt-check validate test

@@ -70,6 +70,22 @@ variables {
   write_cost_report               = false
 }
 
+run "fresh_empty_public_nsg" {
+  command = plan
+  variables {
+    admin_source_cidrs = []
+    admin_vm_public_ip = false
+  }
+}
+
+run "fresh_default" {
+  command = plan
+  assert {
+    condition     = length(azurerm_application_security_group.admin_http) == 0 && length(azurerm_network_interface_application_security_group_association.admin_http) == 0
+    error_message = "A fresh default deployment must not create an HTTP target or membership."
+  }
+}
+
 run "fresh_http01" {
   command = plan
   variables {
@@ -86,6 +102,14 @@ run "initial_default" {
   assert {
     condition     = length(azurerm_application_security_group.admin_http) == 0 && length(azurerm_network_interface_application_security_group_association.admin_http) == 0
     error_message = "Default deployment must not create an HTTP target or update the admin NIC."
+  }
+}
+
+run "default_rerun" {
+  command = plan
+  assert {
+    condition     = length(azurerm_application_security_group.admin_http) == 0 && length(azurerm_network_interface_application_security_group_association.admin_http) == 0
+    error_message = "An existing default deployment must not create an HTTP target or update its NIC."
   }
 }
 

@@ -26,6 +26,37 @@ def run(terraform, *arguments, **kwargs):
     )
 
 
+def check_saved_plan(document, prefix):
+    if not isinstance(document, dict):
+        fail("Saved plan is not a JSON object; refusing apply.")
+    if document.get("variables", {}).get("prefix", {}).get("value") != prefix:
+        fail("Saved plan prefix does not match PREFIX.")
+    changes = document.get("resource_changes")
+    if not isinstance(changes, list):
+        fail("Saved plan has no resource change list; refusing apply.")
+    protected = (
+        "module.admin.azurerm_linux_virtual_machine.admin",
+        "module.admin.azurerm_network_interface.admin",
+        "module.admin.azurerm_public_ip.admin",
+        "module.network.azurerm_subnet_network_security_group_association.public",
+    )
+    valid_actions = {"no-op", "create", "read", "update", "delete", "forget"}
+    for resource in changes:
+        if not isinstance(resource, dict):
+            fail("Saved plan has an invalid resource change; refusing apply.")
+        address = resource.get("address")
+        previous = resource.get("previous_address", "")
+        change = resource.get("change")
+        actions = change.get("actions") if isinstance(change, dict) else None
+        if (not isinstance(address, str) or not isinstance(previous, str)
+                or not isinstance(actions, list) or not actions
+                or any(not isinstance(action, str) or action not in valid_actions for action in actions)):
+            fail("Saved plan has an invalid resource action; refusing apply.")
+        if any(addr == item or addr.startswith(item + "[") for addr in (address, previous) for item in protected):
+            if "delete" in actions or "forget" in actions:
+                fail(f"Saved plan would destroy, replace, or forget protected resource {address}.")
+
+
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in ("plan", "apply"):
         fail("Expected plan or apply.")
@@ -42,8 +73,18 @@ def main():
         fail("Apply the reviewed saved plan without YAML_CONFIG.")
     if action == "plan" and not yaml_name:
         fail("Set YAML_CONFIG to a YAML input file.")
+    cli_args = sorted(name for name in os.environ if name == "TF_CLI_ARGS" or name.startswith("TF_CLI_ARGS_"))
+    if cli_args:
+        fail(f"Unset Terraform CLI argument overrides: {', '.join(cli_args)}.")
     terraform = os.environ.get("TF", "terraform")
     if action == "plan":
+        automatic = sorted(
+            path.name for path in ROOT.iterdir()
+            if path.name in ("terraform.tfvars", "terraform.tfvars.json")
+            or path.name.endswith((".auto.tfvars", ".auto.tfvars.json"))
+        )
+        if automatic:
+            fail(f"Remove automatic Terraform variable files before YAML planning: {', '.join(automatic)}.")
         source = Path(yaml_name).resolve(strict=True)
         encoded = base64.b64encode(os.fsencode(source)).decode("ascii")
         expression = f'jsonencode(yamldecode(file(base64decode("{encoded}"))))\n'
@@ -77,24 +118,36 @@ def main():
     if action == "apply":
         saved = run(terraform, "show", "-json", str(plan), capture_output=True, text=True)
         document = json.loads(saved.stdout)
-        if document.get("variables", {}).get("prefix", {}).get("value") != prefix:
-            fail("Saved plan prefix does not match PREFIX.")
+        check_saved_plan(document, prefix)
         run(terraform, "apply", str(plan))
         return
 
     fd = os.open(plan, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    reserved = os.fstat(fd)
     os.close(fd)
-    with tempfile.TemporaryDirectory(prefix="azure-yaml-input-") as directory:
-        variables = Path(directory) / "inputs.tfvars.json"
-        fd = os.open(variables, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(values, handle)
-            handle.write("\n")
-        previous_umask = os.umask(0o077)
-        try:
-            run(terraform, "plan", "-input=false", f"-var-file={variables}", f"-out={plan}")
-        finally:
-            os.umask(previous_umask)
+    completed = False
+    try:
+        with tempfile.TemporaryDirectory(prefix="azure-yaml-input-") as directory:
+            variables = Path(directory) / "inputs.tfvars.json"
+            fd = os.open(variables, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(values, handle)
+                handle.write("\n")
+            previous_umask = os.umask(0o077)
+            try:
+                run(terraform, "plan", "-input=false", f"-var-file={variables}", f"-out={plan}")
+            finally:
+                os.umask(previous_umask)
+        completed = True
+    finally:
+        if not completed:
+            try:
+                current = plan.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                if current.st_dev == reserved.st_dev and current.st_ino == reserved.st_ino and current.st_size == 0:
+                    plan.unlink()
 
 
 if __name__ == "__main__":

@@ -3,17 +3,55 @@
 # Keys are root Terraform variables; omitted settings retain Terraform defaults.
 prefix: "<PREFIX>"
 location: "eastus"
+owner: "platform-team"
+azure_authentication_mode: "azure_cli"
+
+# Review address ranges and ownership before applying.
+create_resource_group: true
+resource_group_name: ""
+create_vnet: true
+existing_vnet_name: ""
+existing_vnet_resource_group_name: ""
+vnet_address_space: ["10.42.0.0/16"]
+private_subnets:
+  private-1:
+    address_prefixes: ["10.42.1.0/24"]
+  private-2:
+    address_prefixes: ["10.42.2.0/24"]
+public_subnets:
+  public-1:
+    address_prefixes: ["10.42.0.0/24"]
+manage_subnet_nsg_associations: true
+retain_public_nsg_associations: false
+enable_nat_gateway: true
+
+# Public and private DNS zones default on; Route 53 parent delegation needs
+# credentials supplied as protected TF_VAR_route53_* environment variables.
 base_dns_domain: "<OWNED_DNS_DOMAIN>"
 parent_dns_zone_name: "<PARENT_DNS_ZONE>"
+parent_dns_provider: "route53"
+create_parent_dns_delegation: true
+create_public_dns_zone: true
+create_private_dns_zones: true
 
 # Export credentials through environment variables; do not put secrets here.
 admin_source_cidrs:
   - "<TRUSTED_IPV4_OR_IPV6_CIDR>"
 admin_ssh_public_key: "<OPENSSH_PUBLIC_KEY>"
 create_admin_vm: true
+admin_vm_subnet_key: "public-1"
 admin_vm_public_ip: true
+bootstrap_admin_vm: true
+install_admin_vm_dns_toolkit: true
 
 # Independent of application ingress and application HTTP-01.
 bastion_enable_http: false
 bastion_http01_enabled: false
 public_ingress_cidrs: []
+
+# These default-on features create billable resources or credentials.
+create_storage_account: true
+create_nfs_file_share: true
+create_workload_identity: true
+create_workload_identity_secret: true
+write_local_azure_credentials: true

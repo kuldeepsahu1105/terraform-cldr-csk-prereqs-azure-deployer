@@ -17,6 +17,11 @@ class YamlWorkflowTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
+        self.repo = self.directory / "repo"
+        (self.repo / "scripts").mkdir(parents=True)
+        self.workflow = self.repo / "scripts" / "yaml_workflow.py"
+        shutil.copy(WORKFLOW, self.workflow)
+        shutil.copy(ROOT / "variables.tf", self.repo / "variables.tf")
         self.terraform = self.directory / "terraform"
         self.log = self.directory / "calls.jsonl"
         self.plan = self.directory / "test.tfplan"
@@ -36,8 +41,10 @@ with open(os.environ['TEST_LOG'], 'a', encoding='utf-8') as log:
 if 'workspace' in args:
     print(os.environ.get('TEST_WORKSPACE', 'test'))
 elif 'show' in args:
-    print(json.dumps({{'variables': {{'prefix': {{'value': os.environ.get('TEST_PLAN_PREFIX', 'test')}}}}}}))
+    print(json.dumps({{'variables': {{'prefix': {{'value': os.environ.get('TEST_PLAN_PREFIX', 'test')}}}}, 'resource_changes': json.loads(os.environ.get('TEST_CHANGES', '[]'))}}))
 elif 'plan' in args:
+    if os.environ.get('TEST_PLAN_FAIL'):
+        sys.exit(1)
     var_path = pathlib.Path(next(v.split('=', 1)[1] for v in args if v.startswith('-var-file=')))
     assert var_path.stat().st_mode & 0o777 == 0o600
     with open(os.environ['TEST_INPUTS'], 'w', encoding='utf-8') as output:
@@ -48,6 +55,9 @@ elif 'plan' in args:
         )
         self.terraform.chmod(0o700)
         self.env = os.environ.copy()
+        for key in list(self.env):
+            if key == "TF_CLI_ARGS" or key.startswith("TF_CLI_ARGS_"):
+                del self.env[key]
         self.env.update({
             "PREFIX": "test",
             "PLAN_FILE": str(self.plan),
@@ -59,8 +69,8 @@ elif 'plan' in args:
 
     def call(self, action):
         return subprocess.run(
-            [sys.executable, str(WORKFLOW), action],
-            cwd=ROOT, env=self.env, capture_output=True, text=True, check=False,
+            [sys.executable, str(self.workflow), action],
+            cwd=self.repo, env=self.env, capture_output=True, text=True, check=False,
         )
 
     def calls(self):
@@ -119,6 +129,73 @@ elif 'plan' in args:
         self.env["YAML_CONFIG"] = ""
         self.env["TEST_PLAN_PREFIX"] = "other"
         self.assertNotEqual(self.call("apply").returncode, 0)
+        self.assertFalse(any("apply" in call for call in self.calls()))
+
+    def test_auto_loaded_variable_files_are_rejected(self):
+        for name in ("terraform.tfvars", "terraform.tfvars.json", "other.auto.tfvars", "other.auto.tfvars.json"):
+            with self.subTest(name=name):
+                path = self.repo / name
+                path.write_text("", encoding="utf-8")
+                result = self.call("plan")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(name, result.stderr)
+                self.assertFalse(self.plan.exists())
+                path.unlink()
+        self.assertFalse(any("plan" in call for call in self.calls()))
+
+    def test_failed_plan_can_be_retried(self):
+        self.env["TEST_PLAN_FAIL"] = "1"
+        self.assertNotEqual(self.call("plan").returncode, 0)
+        self.assertFalse(self.plan.exists())
+        del self.env["TEST_PLAN_FAIL"]
+        self.assertEqual(self.call("plan").returncode, 0)
+
+    def test_cli_argument_injection_is_rejected(self):
+        self.env["TF_CLI_ARGS_plan"] = "-destroy"
+        self.assertNotEqual(self.call("plan").returncode, 0)
+        self.assertFalse(self.plan.exists())
+        self.assertFalse(self.calls())
+
+    def test_apply_blocks_protected_destruction_and_replacement(self):
+        self.plan.write_text("mock plan", encoding="utf-8")
+        self.env["YAML_CONFIG"] = ""
+        addresses = (
+            'module.admin.azurerm_linux_virtual_machine.admin[0]',
+            'module.admin.azurerm_network_interface.admin[0]',
+            'module.admin.azurerm_public_ip.admin[0]',
+            'module.network.azurerm_subnet_network_security_group_association.public["public-1"]',
+        )
+        for address in addresses:
+            for actions in (["delete"], ["delete", "create"], ["create", "delete"], ["forget"]):
+                with self.subTest(address=address, actions=actions):
+                    self.env["TEST_CHANGES"] = json.dumps([{"address": address, "change": {"actions": actions}}])
+                    self.assertNotEqual(self.call("apply").returncode, 0)
+        self.env["TEST_CHANGES"] = json.dumps([{
+            "address": "module.admin.azurerm_network_interface.new[0]",
+            "previous_address": addresses[1],
+            "change": {"actions": ["delete", "create"]},
+        }])
+        self.assertNotEqual(self.call("apply").returncode, 0)
+        self.assertFalse(any("apply" in call for call in self.calls()))
+
+    def test_apply_permits_asg_opt_out_and_protected_noops(self):
+        self.plan.write_text("mock plan", encoding="utf-8")
+        self.env["YAML_CONFIG"] = ""
+        self.env["TEST_CHANGES"] = json.dumps([
+            {"address": "azurerm_application_security_group.admin_http[0]", "change": {"actions": ["delete"]}},
+            {"address": "azurerm_network_interface_application_security_group_association.admin_http[0]", "change": {"actions": ["delete"]}},
+            {"address": "module.admin.azurerm_network_interface.admin[0]", "change": {"actions": ["no-op"]}},
+        ])
+        self.assertEqual(self.call("apply").returncode, 0)
+
+    def test_apply_rejects_malformed_resource_changes(self):
+        self.plan.write_text("mock plan", encoding="utf-8")
+        self.env["YAML_CONFIG"] = ""
+        for changes in (None, [{}], [{"address": "x", "change": {"actions": []}}],
+                        [{"address": "x", "change": {"actions": ["unsupported"]}}]):
+            with self.subTest(changes=changes):
+                self.env["TEST_CHANGES"] = json.dumps(changes)
+                self.assertNotEqual(self.call("apply").returncode, 0)
         self.assertFalse(any("apply" in call for call in self.calls()))
 
 

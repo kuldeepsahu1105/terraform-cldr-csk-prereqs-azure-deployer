@@ -137,12 +137,19 @@ make apply PREFIX=demo PLAN_FILE=demo.tfplan
 `make plan` requires a new `.tfplan` path and a current workspace matching the
 YAML prefix; it never creates or selects a workspace. `make apply` accepts only
 the saved plan, checks its prefix and current workspace, and does not reread the
-YAML. Terraform still loads any automatic `.tfvars` files; review or remove
-unintended inputs. YAML is converted using Terraform itself, with no YAML
-package dependency. Use environment variables for secrets. YAML copies and
-saved plans may contain sensitive values: protect and do not commit them.
-The conversion uses a mode-0600 temporary file. A failed plan can leave a
-reserved plan file; inspect and remove it before retrying.
+YAML. Planning refuses `terraform.tfvars`, `terraform.tfvars.json`, and
+`*.auto.tfvars[.json]` files; move them out of the root before using YAML.
+Terraform's `TF_VAR_*` environment variables still supply omitted values:
+audit them before planning and use them for secrets. The workflow rejects
+`TF_CLI_ARGS*` overrides. It blocks saved plans that destroy, replace, or
+forget the admin VM, its NIC or public IP, or the public subnet NSG association;
+it permits removal of the dedicated HTTP ASG and its NIC membership. This
+guard does not block all in-place updates or protect direct Terraform commands.
+Review the entire plan, including effective variable values, before applying.
+YAML is converted using Terraform itself, with no YAML package dependency.
+YAML copies and saved plans may contain sensitive values: protect and do not
+commit them. The conversion uses a mode-0600 temporary file. Failed plans
+remove the empty reserved output; inspect any nonempty output before retrying.
 
 `azure_authentication_mode = "azure_cli"` is the default. The providers discover the tenant and current identity from `az login`; Terraform exports the effective subscription and tenant IDs to non-secret metadata. There is no need to copy the temporary token returned by `az account get-access-token`.
 
@@ -292,6 +299,34 @@ against an external NSG change between a plan and an apply or destroy; check
 the current association and coordinate exclusive ownership first. Switching
 `manage_subnet_nsg_associations` from true to false also plans to remove any
 private associations already owned by this Terraform state.
+
+### Deliberate full teardown
+
+The public association guard intentionally blocks an ordinary `terraform
+destroy`. Only after separately authorizing **destruction of the admin VM and
+other managed resources**, use the temporary override below in an exclusive
+checkout. It disables the guard for every plan while present; stop concurrent
+operations and never use it for routine ingress changes. Check the subscription,
+backend, workspace, state, and variable file first. The YAML apply guard also
+blocks this destructive plan, so this procedure uses Terraform directly.
+
+```bash
+test ! -e modules/network/teardown_override.tf &&
+  test ! -L modules/network/teardown_override.tf &&
+  cp docs/public-nsg-destroy-override.tf.example modules/network/teardown_override.tf &&
+  terraform plan -destroy -var-file=terraform.tfvars.dev -out=decommission.tfplan &&
+  terraform show decommission.tfplan
+# Only after reviewing and explicitly approving the entire destruction:
+terraform apply decommission.tfplan
+```
+
+Whether planning or applying succeeds, fails, or is cancelled, immediately
+remove `modules/network/teardown_override.tf`. If cancelling, also securely
+remove the saved plan: it remains destructive even after the override is removed.
+Do not continue with ordinary plans until the override is gone. Destroying
+managed resources may delete persistent data; separately coordinate external
+resources and association ownership. The override has been checked with mocked
+state only; no live Azure teardown was performed.
 
 The NFS share is private: permitting access from `public_ingress_cidrs` requires
 an existing private route (VPN, ExpressRoute or peering), private DNS and an
