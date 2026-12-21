@@ -2,7 +2,7 @@
 
 Deploy Azure networking, DNS, storage and identity before installing Cloudera.
 
-**Maintainer: Kuldeep Sahu**
+**Author & maintainer: Kuldeep Sahu**
 
 📘 [Full reference](docs/README-full-reference.md) ·
 🛠️ [Operations & migration](docs/README-operational-reference.md) ·
