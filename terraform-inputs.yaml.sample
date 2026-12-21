@@ -1,0 +1,19 @@
+# Alternative input: make plan PREFIX=<prefix> YAML_CONFIG=<file> PLAN_FILE=<new>.tfplan
+# Copy to terraform-inputs.<prefix>.yaml, restrict permissions, and edit.
+# Keys are root Terraform variables; omitted settings retain Terraform defaults.
+prefix: "<PREFIX>"
+location: "eastus"
+base_dns_domain: "<OWNED_DNS_DOMAIN>"
+parent_dns_zone_name: "<PARENT_DNS_ZONE>"
+
+# Export credentials through environment variables; do not put secrets here.
+admin_source_cidrs:
+  - "<TRUSTED_IPV4_OR_IPV6_CIDR>"
+admin_ssh_public_key: "<OPENSSH_PUBLIC_KEY>"
+create_admin_vm: true
+admin_vm_public_ip: true
+
+# Independent of application ingress and application HTTP-01.
+bastion_enable_http: false
+bastion_http01_enabled: false
+public_ingress_cidrs: []

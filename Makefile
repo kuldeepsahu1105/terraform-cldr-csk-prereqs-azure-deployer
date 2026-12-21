@@ -1,4 +1,4 @@
-.PHONY: fmt fmt-check init validate dashboard-test bootstrap-test dns-test route53-test test check docs cost-report test-cost-report
+.PHONY: fmt fmt-check init validate dashboard-test bootstrap-test dns-test route53-test test check docs cost-report test-cost-report yaml-test plan apply
 
 PYTHON ?= python3
 PREFIX ?=
@@ -6,6 +6,10 @@ INVENTORY ?=
 PRICES ?=
 COST_CONFIG ?=
 BILLING ?=
+YAML_CONFIG ?=
+PLAN_FILE ?=
+TF ?= terraform
+export PREFIX YAML_CONFIG PLAN_FILE TF
 
 fmt:
 	terraform fmt -recursive
@@ -19,11 +23,20 @@ init:
 validate:
 	terraform validate
 
+plan:
+	@$(PYTHON) scripts/yaml_workflow.py plan
+
+apply:
+	@$(PYTHON) scripts/yaml_workflow.py apply
+
 dashboard-test:
 	python3 dashboards/grafana/validate.py
 
 bootstrap-test:
 	python3 tests/test_admin_vm_bootstrap.py
+
+yaml-test:
+	$(PYTHON) -m unittest discover -s tests -p 'test_yaml_workflow.py' -v
 
 dns-test:
 	bash tests/ccf-dns-azure.sh
@@ -34,7 +47,7 @@ route53-test:
 	terraform -chdir=route53-delegation validate
 	terraform -chdir=route53-delegation test
 
-test: dashboard-test bootstrap-test dns-test test-cost-report
+test: dashboard-test bootstrap-test dns-test test-cost-report yaml-test
 	terraform test
 
 check: fmt-check validate test

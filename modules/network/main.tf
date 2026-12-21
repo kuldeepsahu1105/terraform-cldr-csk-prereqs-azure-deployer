@@ -112,6 +112,16 @@ resource "azurerm_network_security_group" "public" {
   resource_group_name = var.resource_group_name
   tags                = var.tags
 
+  lifecycle {
+    precondition {
+      condition = !(var.bastion_enable_http || var.bastion_http01_enabled) || (
+        try(trimspace(var.admin_http_asg_id), "") != "" &&
+        (var.manage_nsg_associations || var.retain_public_nsg_associations || length(var.public_ingress_cidrs) > 0)
+      )
+      error_message = "Admin HTTP requires a dedicated ASG and a managed public subnet NSG association."
+    }
+  }
+
   dynamic "security_rule" {
     for_each = length(var.admin_source_cidrs) > 0 ? [1] : []
 
@@ -125,6 +135,43 @@ resource "azurerm_network_security_group" "public" {
       destination_port_range     = "22"
       source_address_prefixes    = var.admin_source_cidrs
       destination_address_prefix = "*"
+    }
+  }
+
+  dynamic "security_rule" {
+    for_each = {
+      for family, cidrs in {
+        IPv4 = [for cidr in var.admin_source_cidrs : cidr if !strcontains(cidr, ":")]
+        IPv6 = [for cidr in var.admin_source_cidrs : cidr if strcontains(cidr, ":")]
+      } : family => cidrs if var.bastion_enable_http && length(cidrs) > 0
+    }
+
+    content {
+      name                                       = "AllowAdminHTTP${security_rule.key}"
+      priority                                   = security_rule.key == "IPv4" ? 140 : 150
+      direction                                  = "Inbound"
+      access                                     = "Allow"
+      protocol                                   = "Tcp"
+      source_port_range                          = "*"
+      destination_port_range                     = "80"
+      source_address_prefixes                    = security_rule.value
+      destination_application_security_group_ids = [var.admin_http_asg_id]
+    }
+  }
+
+  dynamic "security_rule" {
+    for_each = var.bastion_http01_enabled ? [1] : []
+
+    content {
+      name                                       = "AllowAdminHTTP01"
+      priority                                   = 160
+      direction                                  = "Inbound"
+      access                                     = "Allow"
+      protocol                                   = "Tcp"
+      source_port_range                          = "*"
+      destination_port_range                     = "80"
+      source_address_prefix                      = "0.0.0.0/0"
+      destination_application_security_group_ids = [var.admin_http_asg_id]
     }
   }
 

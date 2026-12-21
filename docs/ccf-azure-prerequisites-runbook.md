@@ -128,6 +128,9 @@ will use.
    The public subnet NSG permits SSH and HTTPS from `admin_source_cidrs` by
    default; the optional `public_ingress_cidrs` setting allows all IP protocols
    and ports from its own explicitly configured ranges.
+   The independent `bastion_enable_http` and `bastion_http01_enabled` options
+   default off and target only the admin VM ASG; see the README for their
+   association, out-of-band drift, and IPv6 limitations.
 
    This feature creates a dedicated Premium `FileStorage` account using
    `Premium_LRS`, an NFS share, a private endpoint, and the

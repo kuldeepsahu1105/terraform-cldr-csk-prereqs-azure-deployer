@@ -102,6 +102,70 @@ run "public_ingress_restricts_ipv4_and_ipv6" {
   }
 }
 
+run "trusted_admin_http_is_asg_scoped" {
+  command = plan
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    bastion_enable_http = true
+    admin_source_cidrs  = ["192.0.2.0/24", "2001:db8::/32"]
+    admin_http_asg_id   = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/applicationSecurityGroups/admin-http"
+  }
+  assert {
+    condition = alltrue([
+      for spec in [
+        { name = "AllowAdminHTTPIPv4", cidrs = toset(["192.0.2.0/24"]), priority = 140 },
+        { name = "AllowAdminHTTPIPv6", cidrs = toset(["2001:db8::/32"]), priority = 150 },
+        ] : length([
+          for rule in azurerm_network_security_group.public[0].security_rule : rule
+          if rule.name == spec.name && rule.priority == spec.priority &&
+          rule.direction == "Inbound" && rule.access == "Allow" && rule.protocol == "Tcp" &&
+          rule.destination_port_range == "80" && rule.source_address_prefixes == spec.cidrs &&
+          rule.destination_address_prefix == null &&
+          rule.destination_application_security_group_ids == toset([var.admin_http_asg_id])
+      ]) == 1
+    ]) && length([for rule in azurerm_network_security_group.public[0].security_rule : rule if rule.name == "AllowAdminHTTP01"]) == 0
+    error_message = "Trusted HTTP must target only the admin ASG, split by source family, without enabling HTTP-01."
+  }
+}
+
+run "public_http01_is_ipv4_asg_scoped" {
+  command = plan
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    bastion_http01_enabled = true
+    admin_http_asg_id      = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/applicationSecurityGroups/admin-http"
+  }
+  assert {
+    condition = length([
+      for rule in azurerm_network_security_group.public[0].security_rule : rule
+      if rule.name == "AllowAdminHTTP01" && rule.priority == 160 &&
+      rule.direction == "Inbound" && rule.access == "Allow" && rule.protocol == "Tcp" &&
+      rule.destination_port_range == "80" && rule.source_address_prefix == "0.0.0.0/0" &&
+      rule.destination_address_prefix == null &&
+      rule.destination_application_security_group_ids == toset([var.admin_http_asg_id])
+      ]) == 1 && length([
+      for rule in azurerm_network_security_group.public[0].security_rule : rule
+      if startswith(rule.name, "AllowAdminHTTPIPv")
+    ]) == 0
+    error_message = "Public HTTP-01 must allow only IPv4 TCP 80 to the admin ASG and must not enable trusted HTTP."
+  }
+}
+
+run "admin_http_requires_managed_target" {
+  command = plan
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    bastion_http01_enabled = true
+  }
+  expect_failures = [azurerm_network_security_group.public[0]]
+}
+
 run "no_ingress_leaves_unmanaged_associations_alone" {
   command = plan
   module {

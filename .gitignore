@@ -6,6 +6,8 @@ terraform.tfvars.*
 !terraform.tfvars.sample
 *.tfplan
 *.tfvars.json
+terraform-inputs.*.yaml
+!terraform-inputs.yaml.sample
 crash.log
 crash.*.log
 

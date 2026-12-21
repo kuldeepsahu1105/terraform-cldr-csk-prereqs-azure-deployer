@@ -303,10 +303,10 @@ variable "private_inbound_rules" {
     condition = alltrue(flatten([
       for rule in var.private_inbound_rules : [
         for source in rule.source_address_prefixes :
-        !try(can(cidrhost(source, 0)) && tonumber(split("/", source)[1]) == 0, false)
+        lower(trimspace(rule.access)) == "deny" || !try(can(cidrhost(source, 0)) && tonumber(split("/", source)[1]) == 0, false)
       ]
     ]))
-    error_message = "private_inbound_rules source_address_prefixes must not contain an unrestricted IPv4 or IPv6 /0 network."
+    error_message = "Allow rules in private_inbound_rules must not contain an unrestricted IPv4 or IPv6 /0 source."
   }
 }
 
@@ -401,6 +401,40 @@ variable "admin_vm_public_ip" {
   type        = bool
   description = "Attach a public IP to the admin VM. Prefer Azure Bastion or private connectivity."
   default     = true
+}
+
+variable "bastion_enable_http" {
+  type        = bool
+  description = "Allow TCP 80 to the admin VM from admin_source_cidrs. Independent of application HTTP-01."
+  default     = false
+  nullable    = false
+
+  validation {
+    condition = !var.bastion_enable_http || (
+      var.create_admin_vm &&
+      contains(keys(var.public_subnets), var.admin_vm_subnet_key) &&
+      (var.manage_subnet_nsg_associations || var.retain_public_nsg_associations || length(var.public_ingress_cidrs) > 0) &&
+      length(var.admin_source_cidrs) > 0
+    )
+    error_message = "bastion_enable_http requires an admin VM in a public subnet, a managed public NSG association, and nonempty admin_source_cidrs."
+  }
+}
+
+variable "bastion_http01_enabled" {
+  type        = bool
+  description = "Allow public IPv4 TCP 80 to the admin VM for HTTP-01. Independent of application HTTP-01."
+  default     = false
+  nullable    = false
+
+  validation {
+    condition = !var.bastion_http01_enabled || (
+      var.create_admin_vm &&
+      var.admin_vm_public_ip &&
+      contains(keys(var.public_subnets), var.admin_vm_subnet_key) &&
+      (var.manage_subnet_nsg_associations || var.retain_public_nsg_associations || length(var.public_ingress_cidrs) > 0)
+    )
+    error_message = "bastion_http01_enabled requires a public-IP admin VM in a public subnet with a managed public NSG association."
+  }
 }
 
 variable "admin_source_cidrs" {

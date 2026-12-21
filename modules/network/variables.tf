@@ -92,6 +92,29 @@ variable "azure_bastion_subnet_cidr" {
 
 variable "admin_source_cidrs" {
   type = list(string)
+
+  validation {
+    condition = alltrue([
+      for cidr in var.admin_source_cidrs :
+      can(cidrhost(cidr, 0)) && try(tonumber(split("/", cidr)[1]) > 0, false)
+    ])
+    error_message = "admin_source_cidrs must contain valid IPv4 or IPv6 CIDRs with prefix lengths greater than zero."
+  }
+}
+
+variable "bastion_enable_http" {
+  type    = bool
+  default = false
+}
+
+variable "bastion_http01_enabled" {
+  type    = bool
+  default = false
+}
+
+variable "admin_http_asg_id" {
+  type    = string
+  default = null
 }
 
 variable "public_ingress_cidrs" {

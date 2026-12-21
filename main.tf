@@ -48,6 +48,22 @@ resource "local_sensitive_file" "admin_ssh_key" {
   file_permission = "0600"
 }
 
+resource "azurerm_application_security_group" "admin_http" {
+  count = var.bastion_enable_http || var.bastion_http01_enabled ? 1 : 0
+
+  name                = "${var.prefix}-admin-http-asg"
+  location            = module.network.location
+  resource_group_name = local.resource_group.name
+  tags                = local.common_tags
+}
+
+resource "azurerm_network_interface_application_security_group_association" "admin_http" {
+  count = var.bastion_enable_http || var.bastion_http01_enabled ? 1 : 0
+
+  network_interface_id          = module.admin.admin_vm_nic_id
+  application_security_group_id = azurerm_application_security_group.admin_http[0].id
+}
+
 module "network" {
   source = "./modules/network"
 
@@ -70,6 +86,9 @@ module "network" {
   create_azure_bastion_subnet       = var.create_azure_bastion
   azure_bastion_subnet_cidr         = var.azure_bastion_subnet_cidr
   admin_source_cidrs                = var.admin_source_cidrs
+  bastion_enable_http               = var.bastion_enable_http
+  bastion_http01_enabled            = var.bastion_http01_enabled
+  admin_http_asg_id                 = try(azurerm_application_security_group.admin_http[0].id, null)
   tags                              = local.common_tags
 }
 

@@ -20,9 +20,10 @@ allow all ports and protocols.
 
 Root module validation now rejects IPv4 and IPv6 `/0` networks, including
 noncanonical addresses with a `/0` prefix, in `public_ingress_cidrs`,
-`admin_source_cidrs`, and `private_inbound_rules` source prefixes. Destination
-prefixes and outbound routes are unchanged. Existing configurations using these
-sources must select restricted networks before their next plan or apply.
+`admin_source_cidrs`, and `private_inbound_rules` Allow source prefixes.
+Protective Deny rules may use `/0`. Destination prefixes and outbound routes are
+unchanged. Existing Allow configurations using these sources must select
+restricted networks before their next plan or apply.
 
 ## Remaining risks and limitations
 

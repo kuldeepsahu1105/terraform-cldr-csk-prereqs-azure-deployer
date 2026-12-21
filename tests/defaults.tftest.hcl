@@ -356,6 +356,29 @@ run "unrestricted_ipv4_private_rule_is_rejected" {
   expect_failures = [var.private_inbound_rules]
 }
 
+run "unrestricted_private_deny_rules_are_allowed" {
+  command = plan
+  variables {
+    prefix = "test"
+    private_inbound_rules = [
+      {
+        name                    = "deny-ipv4"
+        priority                = 200
+        access                  = "Deny"
+        destination_port_ranges = ["80"]
+        source_address_prefixes = ["0.0.0.0/0"]
+      },
+      {
+        name                    = "deny-ipv6"
+        priority                = 210
+        access                  = "Deny"
+        destination_port_ranges = ["80"]
+        source_address_prefixes = ["::/0"]
+      }
+    ]
+  }
+}
+
 run "restricted_inbound_sources_are_accepted" {
   command = plan
   variables {

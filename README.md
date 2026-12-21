@@ -2,6 +2,8 @@
 
 Production-oriented Terraform for the Microsoft Azure infrastructure needed before deploying Cloudera CSK, self-managed CCF, and AWC. It is the Azure peer to the AWS prerequisites deployer, using Azure-native networking, identity, DNS, storage, and administration resources.
 
+Cross-check the current official [Anywhere Cloud infrastructure overview](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/awc-setting-up-infrastructure-overview.html), [Azure infrastructure requirements](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/ccf-azure-azure-requirements.html), and [CCF preparation for Anywhere Cloud](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/awc-preparing-ccf-for-awc.html). Also review the underlying [CCF non-air-gapped prerequisites](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-prereq-prerequisites-for-installing-cloudera-cloud-factory.html) and [CSK cluster requirements for air-gapped CCF](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-prereq-ag-cloudera-service-for-kubernetes-cluster-for-cloudera-cloud-factory.html). This deployer does not satisfy every requirement; confirm current product and cloud support with Cloudera.
+
 The default deployment includes a VNet with two private subnets and one public-facing subnet, NSGs, NAT Gateway, a public admin VM with bootstrap tools, blob storage, a Premium NFS Azure Files share with private endpoint and private DNS integration, public and VNet-linked private application DNS zones, and an Entra workload identity with subscription-scoped `Contributor` and `Storage Blob Data Contributor`. Azure Bastion and hosted CCF registration remain optional.
 
 **Before planning:** review the default Cloudera VPN source CIDRs in `terraform.tfvars.dev`. Terraform generates a 4096-bit RSA SSH key unless you supply a public key. The default VM, public IPs, NAT Gateway, Premium NFS provisioned capacity, storage and DNS incur charges. Existing installations must review their plan carefully: updated defaults can create resources, change network associations, and alter exposure. Existing tfvars values override new defaults.
@@ -117,6 +119,31 @@ for the exact required, optional, and conditional parameters, backend setup,
 and safe local checks. This repository uses Terraform variable files, not a
 `.env` file: `terraform.tfvars.dev` is loaded only with `-var-file`.
 
+### YAML input and reviewed saved plan
+
+Alternatively, edit the tracked [`terraform-inputs.yaml.sample`](terraform-inputs.yaml.sample):
+
+```bash
+cp terraform-inputs.yaml.sample terraform-inputs.demo.yaml
+chmod 600 terraform-inputs.demo.yaml
+vi terraform-inputs.demo.yaml       # Set prefix: demo and the required values.
+terraform init
+terraform workspace select demo    # Create it explicitly only for a new deployment.
+make plan PREFIX=demo YAML_CONFIG=terraform-inputs.demo.yaml PLAN_FILE=demo.tfplan
+terraform show demo.tfplan         # Review all changes before proceeding.
+make apply PREFIX=demo PLAN_FILE=demo.tfplan
+```
+
+`make plan` requires a new `.tfplan` path and a current workspace matching the
+YAML prefix; it never creates or selects a workspace. `make apply` accepts only
+the saved plan, checks its prefix and current workspace, and does not reread the
+YAML. Terraform still loads any automatic `.tfvars` files; review or remove
+unintended inputs. YAML is converted using Terraform itself, with no YAML
+package dependency. Use environment variables for secrets. YAML copies and
+saved plans may contain sensitive values: protect and do not commit them.
+The conversion uses a mode-0600 temporary file. A failed plan can leave a
+reserved plan file; inspect and remove it before retrying.
+
 `azure_authentication_mode = "azure_cli"` is the default. The providers discover the tenant and current identity from `az login`; Terraform exports the effective subscription and tenant IDs to non-secret metadata. There is no need to copy the temporary token returned by `az account get-access-token`.
 
 If output still shows `00000000-...`, remove legacy `azure_subscription_id`, `azure_tenant_id`, and `azure_client_id` placeholder lines from every loaded `terraform.tfvars`, `*.auto.tfvars`, or explicit `-var-file`. `ARM_*` variables configure the providers; they do not override `TF_VAR_*`/tfvars values. Current validation rejects all-zero UUID placeholders, and `azure_cli` mode always derives effective IDs from `azurerm_client_config`.
@@ -211,18 +238,39 @@ private_subnets = {
 Set `manage_subnet_nsg_associations = false` when reused subnets have centrally managed NSGs. Terraform cannot attach two NSGs to one subnet. With nonempty `public_ingress_cidrs`, Terraform still manages the public subnet association; a conflicting existing NSG blocks the operation and requires an explicit ownership decision. Configure at least two actual subnets for CCF and supply their full IDs. NAT does not provide routes to the internal Cloudera network.
 
 The default public NSG permits SSH and HTTPS from the four configured Cloudera
-VPN gateway CIDRs; override `admin_source_cidrs` for your environment. It does
-not permit public HTTP/80. Arrange additional approved rules if certificate
-validation or application access needs them.
+VPN gateway CIDRs; override `admin_source_cidrs` for your environment. Both
+`bastion_enable_http` and `bastion_http01_enabled` default to false.
+The first allows admin VM TCP 80 from trusted `admin_source_cidrs`; the second
+allows public IPv4 TCP 80 for HTTP-01. They are independent of each other and
+of application ingress and application HTTP-01. HTTP-01 needs a separately
+configured responder; the rule does not configure Caddy or issue certificates.
+The admin VM must be in a public subnet with a managed public NSG association;
+public HTTP-01 also requires its public IP. IPv6 source rules are created for
+trusted IPv6 CIDRs, but the managed admin NIC and public IP are IPv4-only, so
+they do not provide IPv6 connectivity.
+
+The HTTP rules target a dedicated application security group (ASG), not every
+workload in the shared public NSG. Enabling either flag creates the ASG and
+associates the admin VM NIC; disabling the last removes them. The provider
+updates the existing NIC to change ASG membership; plan shows no NIC or VM
+replacement, but live connectivity effects cannot be guaranteed. Review the
+plan before applying. A privileged out-of-band attachment of another NIC to
+the ASG would expose that NIC to the same rules; restrict ASG join permissions
+and monitor membership separately. AzureRM's NIC association implementation
+merges existing ASGs across IPv4 configurations, so investigate unexpected
+multiple IPv4 configurations or association drift before applying. Azure
+Bastion, the separate managed service, is not modified.
 
 Set `public_ingress_cidrs` to an explicit list of approved IPv4 and/or IPv6
 CIDRs to add inbound rules allowing **all IP protocols and all ports** to
 every subnet using the managed public NSG, including SSH, HTTP, HTTPS and
 Kubernetes NLB ports. This is broader than `admin_source_cidrs`; only supply
 trusted ranges. Unrestricted IPv4 and IPv6 `/0` networks are rejected in
-`public_ingress_cidrs`, `admin_source_cidrs`, and private inbound rule sources.
-This does not prevent the wildcard `*` or Azure service tags in private rules;
-review those separately. See the [security review](docs/security-audit.md) for
+`public_ingress_cidrs`, `admin_source_cidrs`, and private inbound Allow rule
+sources; protective Deny rules may use `/0`. This does not prevent wildcard
+`*` or Azure service tags such as `Internet` in private Allow rules, which can
+bypass the bastion HTTP restrictions. Review existing and new private rules
+separately. See the [security review](docs/security-audit.md) for
 its scope and remaining risks. The default empty list adds no rule. NIC NSGs
 and other network controls still apply. Nonempty ingress CIDRs cause Terraform
 to manage the public NSG associations even when `manage_subnet_nsg_associations = false`;

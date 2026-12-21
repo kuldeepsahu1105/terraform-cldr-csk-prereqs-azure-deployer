@@ -1,0 +1,126 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOW = ROOT / "scripts" / "yaml_workflow.py"
+
+
+class YamlWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.directory = Path(self.temp.name)
+        self.terraform = self.directory / "terraform"
+        self.log = self.directory / "calls.jsonl"
+        self.plan = self.directory / "test.tfplan"
+        self.config = self.directory / "input.yaml"
+        self.config.write_text("prefix: test\nbastion_http01_enabled: false\n", encoding="utf-8")
+        real_terraform = shutil.which("terraform")
+        if not real_terraform:
+            self.skipTest("Terraform is required")
+        self.terraform.write_text(
+            f"""#!{sys.executable}
+import json, os, pathlib, sys
+args = sys.argv[1:]
+if 'console' in args:
+    os.execv({real_terraform!r}, [{real_terraform!r}] + args)
+with open(os.environ['TEST_LOG'], 'a', encoding='utf-8') as log:
+    log.write(json.dumps(args) + '\\n')
+if 'workspace' in args:
+    print(os.environ.get('TEST_WORKSPACE', 'test'))
+elif 'show' in args:
+    print(json.dumps({{'variables': {{'prefix': {{'value': os.environ.get('TEST_PLAN_PREFIX', 'test')}}}}}}))
+elif 'plan' in args:
+    var_path = pathlib.Path(next(v.split('=', 1)[1] for v in args if v.startswith('-var-file=')))
+    assert var_path.stat().st_mode & 0o777 == 0o600
+    with open(os.environ['TEST_INPUTS'], 'w', encoding='utf-8') as output:
+        output.write(var_path.read_text(encoding='utf-8'))
+    pathlib.Path(next(v.split('=', 1)[1] for v in args if v.startswith('-out='))).write_text('mock plan')
+""",
+            encoding="utf-8",
+        )
+        self.terraform.chmod(0o700)
+        self.env = os.environ.copy()
+        self.env.update({
+            "PREFIX": "test",
+            "PLAN_FILE": str(self.plan),
+            "YAML_CONFIG": str(self.config),
+            "TF": str(self.terraform),
+            "TEST_LOG": str(self.log),
+            "TEST_INPUTS": str(self.directory / "inputs.json"),
+        })
+
+    def call(self, action):
+        return subprocess.run(
+            [sys.executable, str(WORKFLOW), action],
+            cwd=ROOT, env=self.env, capture_output=True, text=True, check=False,
+        )
+
+    def calls(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def test_plan_and_apply_saved_plan(self):
+        result = self.call("plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads((self.directory / "inputs.json").read_text()), {
+            "prefix": "test", "bastion_http01_enabled": False,
+        })
+        self.assertEqual(self.plan.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(Path(next(arg.split("=", 1)[1] for arg in self.calls()[-1] if arg.startswith("-var-file="))).exists())
+        self.env["YAML_CONFIG"] = ""
+        result = self.call("apply")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls()[-1][-2:], ["apply", str(self.plan)])
+
+    def test_sample_is_valid_yaml_input(self):
+        sample = (ROOT / "terraform-inputs.yaml.sample").read_text(encoding="utf-8")
+        self.config.write_text(sample.replace("<PREFIX>", "test"), encoding="utf-8")
+        result = self.call("plan")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        values = json.loads((self.directory / "inputs.json").read_text(encoding="utf-8"))
+        self.assertFalse(values["bastion_enable_http"])
+        self.assertFalse(values["bastion_http01_enabled"])
+
+    def test_rejects_bad_inputs_before_planning(self):
+        for yaml in ("prefix: other\n", "prefix: test\nunknown_key: 1\n", "- not-a-mapping\n", "bad: [\n"):
+            with self.subTest(yaml=yaml):
+                self.config.write_text(yaml, encoding="utf-8")
+                self.assertNotEqual(self.call("plan").returncode, 0)
+                self.assertFalse(self.plan.exists())
+        self.assertFalse(any("plan" in call for call in self.calls()))
+
+    def test_rejects_wrong_workspace_and_existing_plan(self):
+        self.env["TEST_WORKSPACE"] = "other"
+        self.assertNotEqual(self.call("plan").returncode, 0)
+        self.assertFalse(self.plan.exists())
+        self.env["TEST_WORKSPACE"] = "test"
+        self.plan.write_text("previous plan", encoding="utf-8")
+        self.assertNotEqual(self.call("plan").returncode, 0)
+        self.assertEqual(self.plan.read_text(), "previous plan")
+        self.assertFalse(any("plan" in call for call in self.calls()))
+
+    def test_apply_requires_saved_plan_without_yaml(self):
+        self.plan.write_text("mock plan", encoding="utf-8")
+        self.assertNotEqual(self.call("apply").returncode, 0)
+        self.env["YAML_CONFIG"] = ""
+        self.plan.unlink()
+        self.assertNotEqual(self.call("apply").returncode, 0)
+        self.assertFalse(any("apply" in call for call in self.calls()))
+
+    def test_apply_rejects_mismatched_saved_plan_prefix(self):
+        self.plan.write_text("mock plan", encoding="utf-8")
+        self.env["YAML_CONFIG"] = ""
+        self.env["TEST_PLAN_PREFIX"] = "other"
+        self.assertNotEqual(self.call("apply").returncode, 0)
+        self.assertFalse(any("apply" in call for call in self.calls()))
+
+
+if __name__ == "__main__":
+    unittest.main()
