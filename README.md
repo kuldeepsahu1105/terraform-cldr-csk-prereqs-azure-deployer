@@ -1,30 +1,34 @@
-# Azure CSK, CCF & AWC prerequisites
+# Azure prerequisites for CSK, CCF & AWC
 
-Azure infrastructure for Cloudera CSK, self-managed CCF and AWC.
-[Full reference](docs/README-full-reference.md) ·
-[Migration and operations](docs/README-operational-reference.md) ·
-[CCF prerequisites](docs/ccf-azure-prerequisites-runbook.md)
+Deploy Azure networking, DNS, storage and identity before installing Cloudera.
 
-## ⚠️ Before you run
+**Maintainer: Kuldeep Sahu**
 
-- Terraform 1.9+, Azure CLI, an active subscription, resource/role-assignment
-  access and Entra application permissions are required. Contributor alone
-  cannot assign roles.
-- Defaults create billable resources, a public admin VM, DNS zones, Route 53
-  delegation and a subscription-scoped workload identity. Review trusted
-  `admin_source_cidrs`, DNS ownership, permissions and costs.
-- Existing deployment? Back up state/data and review
-  [migration warnings](docs/README-operational-reference.md#prefix-driven-naming);
-  do not apply unexpected replacements or deletions. Shared parent DNS across
-  clouds requires distinct prefixes or coordinated delegation ownership.
-- State, saved plans, generated SSH keys and the default credential bundle can
-  contain secrets. Use an encrypted, access-controlled host and backend; never
-  commit them.
+📘 [Full reference](docs/README-full-reference.md) ·
+🛠️ [Operations & migration](docs/README-operational-reference.md) ·
+🧭 [CCF runbook](docs/ccf-azure-prerequisites-runbook.md)
+
+## Before you begin
+
+| Check | Action |
+|---|---|
+| **Access** | Install Terraform 1.9+ and Azure CLI. The deployer needs Azure resource and role-assignment access plus Entra application permissions; Contributor alone cannot assign roles. |
+| **Exposure & cost** | Defaults create billable resources, a public admin VM, DNS zones, Route 53 delegation and a subscription-scoped workload identity. Review `admin_source_cidrs`, DNS ownership and costs. |
+| **Existing deployments** | Back up state/data and review [migration warnings](docs/README-operational-reference.md#prefix-driven-naming). Do not apply unexpected replacements or deletions. |
+| **Secrets** | Protect state, plans, generated SSH keys and the plaintext credential bundle on an encrypted, access-controlled host and backend. Never commit them. |
+
+With a shared parent DNS domain across clouds, use distinct prefixes or
+coordinate delegation ownership. The default Route 53 delegation needs separate
+AWS credentials; see [DNS configuration](docs/README-operational-reference.md#prefix-driven-naming).
 
 ## Quick start
 
-🔑 Terraform's default `azure_cli` mode uses this CLI session, not a deployment
-app secret:
+Run all commands from the repository root.
+
+### 1 · Sign in to Azure
+
+The default `azure_cli` mode uses this CLI session for Terraform; no deployment
+app secret is needed.
 
 ```bash
 az login
@@ -34,32 +38,29 @@ az account show --query '{subscriptionId:id,tenantId:tenantId,account:user.name}
 export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
 ```
 
-Default Route 53 delegation also needs separate AWS credentials; see
-[DNS configuration](docs/README-operational-reference.md#prefix-driven-naming).
+### 2 · Initialize and select state
 
-## 🚀 Deploy
-
-Run from the repository root. `awcdev` is an example **deployment prefix** for
-resource/artifact names, not a credential, subscription or workspace. Choose
-and retain your own. Select the existing workspace; create it with
-`terraform workspace new awcdev` only for a new deployment.
+`awcdev` is an example **deployment prefix** used for resource and artifact
+names—not a credential, subscription or workspace. Choose and retain your own.
+The workspace is separate; this example names it `awcdev` for the Make workflow.
 
 ```bash
-terraform init                    # Initializes the configured backend.
+terraform init
 terraform workspace select awcdev
 terraform workspace show
 ```
 
-There is no equivalent Make target for deployment initialization or workspace
-selection: `make init` uses `-backend=false` for local checks.
+For a **new deployment only**, use `terraform workspace new awcdev` instead of
+`select`. There is no Make equivalent for deployment initialization or workspace
+selection: `make init` disables the backend for local checks.
 
-Choose **one** input/command path:
+### 3 · Choose a deployment path
 
-### Make + YAML
+#### Option A — Make + YAML
 
-Copy the [YAML sample](terraform-inputs.yaml.sample), set your prefix, owned
-domain, parent zone, trusted CIDRs and SSH public key; review all defaults.
-Keep secrets in protected environment variables, not YAML.
+Copy the [YAML sample](terraform-inputs.yaml.sample); set your prefix, owned
+domain, parent zone, trusted CIDRs and SSH public key. Review defaults and keep
+secrets in protected environment variables, not YAML.
 
 ```bash
 test ! -e terraform-inputs.awcdev.yaml && cp terraform-inputs.yaml.sample terraform-inputs.awcdev.yaml
@@ -68,23 +69,24 @@ vi terraform-inputs.awcdev.yaml
 make validate
 make plan PREFIX=awcdev YAML_CONFIG=terraform-inputs.awcdev.yaml PLAN_FILE=awcdev.tfplan
 terraform show awcdev.tfplan
-# After reviewing and approving the entire plan:
+# Apply only after reviewing and approving the entire saved plan:
 make apply PREFIX=awcdev PLAN_FILE=awcdev.tfplan
 ```
 
-YAML `prefix`, `PREFIX` and the selected workspace must match; use a new plan
-filename. The Make workflow rejects auto-loaded tfvars and `TF_CLI_ARGS*`;
-audit `TF_VAR_*`. `make plan` creates a new plan; `make apply` applies the
-previously reviewed saved plan without replanning or rereading YAML. It checks
-the plan's prefix and current workspace, and blocks destruction, replacement
-or unsafe attachment changes for protected admin entry points, including drift.
-It does **not** block all destructive changes.
-[Guard details](docs/README-operational-reference.md#yaml-input-and-reviewed-saved-plan).
+YAML `prefix`, `PREFIX` and the selected workspace must match. Use a new plan
+filename. `make plan` rejects auto-loaded tfvars and `TF_CLI_ARGS*`; audit
+`TF_VAR_*`. `make apply` checks the saved plan's prefix and current workspace,
+then applies that plan without replanning or rereading YAML.
 
-### Direct Terraform + tfvars
+Its guard blocks destruction, replacement and unsafe attachment changes for
+protected admin entry points, including drift; it does **not** block every
+destructive change. See [guard details](docs/README-operational-reference.md#yaml-input-and-reviewed-saved-plan).
 
-Copy the [tfvars sample](terraform.tfvars.sample), then review the same settings
-and DNS credentials. The file is not automatically loaded.
+#### Option B — Direct Terraform + tfvars
+
+Copy the [tfvars sample](terraform.tfvars.sample) and review the same settings.
+Terraform does not load `terraform.tfvars.dev` automatically or accept YAML
+directly as a variable file.
 
 ```bash
 test ! -e terraform.tfvars.dev && cp terraform.tfvars.sample terraform.tfvars.dev
@@ -93,41 +95,55 @@ terraform validate
 umask 077
 test ! -e awcdev.tfplan && test ! -L awcdev.tfplan && terraform plan -var-file=terraform.tfvars.dev -out=awcdev.tfplan
 terraform show awcdev.tfplan
-# After reviewing and approving the entire plan:
+# Apply only after reviewing and approving the entire saved plan:
 terraform apply awcdev.tfplan
 ```
 
-Use a new saved-plan filename and review it privately. Direct Terraform does **not** run
-the Make YAML or admin-entry-point checks; Terraform cannot consume YAML
-directly as a variable file. Both paths require reviewing the complete plan, including
-subscription, workspace, role scopes, costs and deletions.
+Direct Terraform does **not** run the Make YAML or admin-entry-point checks.
+For either path, review the plan privately, including subscription, workspace,
+role scopes, costs and deletions.
 
-## 🧰 Checks & outputs
+### 4 · Check outputs and protect credentials
 
-| Step | Make | Direct Terraform |
+```bash
+terraform output
+```
+
+There is no Make output target. Transfer the default
+`<prefix>-azure-credentials.json` securely, remove the local copy, and
+rotate/revoke as appropriate. Protect the generated SSH key and state too.
+[Credential handoff](docs/README-full-reference.md#local-credential-handoff)
+
+## Checks
+
+| Task | Make | Direct Terraform |
 |---|---|---|
 | Format check | `make fmt-check` | `terraform fmt -check -recursive` |
 | Backend-free init | `make init` | `terraform init -backend=false` |
 | Validate | `make validate` | `terraform validate` |
-| Full repository checks | `make check` | No single Terraform equivalent; includes `terraform test` and other checks |
-| Outputs | No Make target | `terraform output` |
+| Repository checks | `make check` | No single equivalent; includes `terraform test` and other checks |
 
 Use backend-free init only for isolated checks; reinitialize the intended
-backend before deployment. After apply, protect the plaintext
-`<prefix>-azure-credentials.json` and generated SSH key; securely transfer and
-remove the bundle, then rotate/revoke as appropriate. See
-[credential handoff](docs/README-full-reference.md#local-credential-handoff).
+backend before deployment.
 
-## 📚 More
+## Cloudera references
+
+- [Anywhere Cloud infrastructure overview](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/awc-setting-up-infrastructure-overview.html)
+- [Azure infrastructure requirements](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/ccf-azure-azure-requirements.html)
+- [Prepare CCF for Anywhere Cloud](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/awc-preparing-ccf-for-awc.html)
+- [CCF non-air-gapped prerequisites](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-prereq-prerequisites-for-installing-cloudera-cloud-factory.html)
+- [CSK cluster requirements for air-gapped CCF](https://docs.cloudera.com/cloudera-cloud-factory/2.0/prerequisites/topics/ccf-prereq-ag-cloudera-service-for-kubernetes-cluster-for-cloudera-cloud-factory.html)
+
+This deployer does not satisfy every Cloudera requirement. Hosted CCF
+registration is disabled by default; enabling it provides a manual handoff, not
+an API call.
+
+## More guides
 
 [Configuration checklist](docs/README-full-reference.md#configuration-and-pre-run-checklists) ·
 [DNS toolkit](scripts/ccf-dns/README.md) ·
 [Cost report](docs/cost-report.md) ·
 [Grafana](dashboards/grafana/README.md)
-
-Hosted CCF registration is disabled by default; enabling it provides a manual
-handoff, not an API call. Verify current
-[Cloudera requirements](https://docs.cloudera.com/cloudera-anywhere-cloud/2.0/installation/topics/ccf-azure-azure-requirements.html).
 
 <!-- BEGIN_TF_DOCS -->
 <!-- END_TF_DOCS -->
