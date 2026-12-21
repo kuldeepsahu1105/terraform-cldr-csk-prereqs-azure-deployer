@@ -91,7 +91,7 @@ elif 'plan' in args:
 
     def test_sample_is_valid_yaml_input(self):
         sample = (ROOT / "terraform-inputs.yaml.sample").read_text(encoding="utf-8")
-        self.config.write_text(sample.replace("<PREFIX>", "test"), encoding="utf-8")
+        self.config.write_text(sample.replace('prefix: "awcdev"', 'prefix: "test"'), encoding="utf-8")
         result = self.call("plan")
         self.assertEqual(result.returncode, 0, result.stderr)
         values = json.loads((self.directory / "inputs.json").read_text(encoding="utf-8"))

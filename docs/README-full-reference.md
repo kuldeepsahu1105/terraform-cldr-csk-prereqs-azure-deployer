@@ -3,7 +3,7 @@
 ## Configuration and pre-run checklists
 
 Run commands from the repository root. Use the [README quick start](../README.md#quick-start)
-for authentication and the [secret export runbook](../README.md#secret-export-runbook)
+for authentication and the [secret export runbook](README-operational-reference.md#secret-export-runbook)
 for secret input. The same root module supports new or existing networks, optional
 administration/storage/DNS, and the hosted CCF manual interface; there is no
 separate deployment script or `.env` template.
@@ -65,7 +65,7 @@ then explicit `-var` / `-var-file` options in command-line order (later wins).
 state, not a tfvars file or Azure account. A secret left in an auto-loaded file can
 override its `TF_VAR_*` environment value; remove it rather than adding another override.
 
-Replace all `<...>`, `...`, sample `cskdev`, example DNS/resource names, CIDRs, and
+Replace all `<...>`, `...`, sample `awcdev`, example DNS/resource names, CIDRs, and
 `ssh-ed25519 AAAA...` values with reviewed deployment values where used.
 All-zero Azure UUIDs are rejected. Do not substitute a private SSH key for
 `admin_ssh_public_key`. Use the secret runbook's Bash hidden-input prompts or a CI
@@ -98,8 +98,8 @@ OIDC/federation requires platform/provider-specific setup; selecting
   DNS zones are billable. By default, public subnet NSGs allow SSH and HTTPS from
   `admin_source_cidrs`. `public_ingress_cidrs` optionally permits every IP
   protocol and port from its configured IPv4/IPv6 ranges, including SSH and
-  HTTPS independently of those admin CIDRs; `/0` permits all addresses in that
-  family. Azure subnets are VNet children; view them in the VNet
+  HTTPS independently of those admin CIDRs; unrestricted IPv4 and IPv6 `/0`
+  networks are rejected. Azure subnets are VNet children; view them in the VNet
   Subnets blade. A public subnet name does not itself assign a public IP.
   Review all changes for existing deployments before applying; old tfvars values
   override the new defaults.
@@ -146,7 +146,7 @@ root Terraform parameters unless shown as map fields.
 
 Existing deployments using the previous derived `ccfazure.<prefix>.<base_dns_domain>`
 name should explicitly set both zone-name overrides to their existing names to
-avoid replacement. See the [DNS migration warning](../README.md#prefix-driven-naming)
+avoid replacement. See the [DNS migration warning](README-operational-reference.md#prefix-driven-naming)
 before changing zone names or delegation.
 Using the same prefix and domain across providers collides at the public NS
 delegation; use distinct prefixes or coordinate shared DNS ownership.
@@ -366,9 +366,9 @@ For existing deployments using the previous `<prefix>-awc-rg` default, set
 `create_resource_group` unchanged. Otherwise Terraform can plan to replace the
 group and dependent resources, with potential data loss. Back up state and data,
 review the entire plan, and plan any migration separately; this is not an
-in-place rename. See the [migration note](../README.md#prefix-driven-naming).
+in-place rename. See the [migration note](README-operational-reference.md#prefix-driven-naming).
 
-DNS zone names derive from an operator-supplied owned base domain unless explicitly overridden; delegation remains opt-in. Existing resource IDs retain their existing names. Common tags include `Prefix=<prefix>` and `Deployment=<prefix>-csk-prereqs` in addition to owner, environment, workload, and Terraform management tags.
+DNS zone names derive from an operator-supplied owned base domain unless explicitly overridden; Route 53 parent delegation is enabled by default. Existing resource IDs retain their existing names. Common tags include `Prefix=<prefix>` and `Deployment=<prefix>-csk-prereqs` in addition to owner, environment, workload, and Terraform management tags.
 
 Changing an existing deployment to these defaults can replace the resource
 group, VNet, subnets, and dependent resources. Subnet map keys are Terraform
@@ -400,7 +400,7 @@ private_subnets = {
 }
 ```
 
-The private NSG has no inbound allow rule by default. Add only the ports and sources required by the approved CSK/CCF architecture. Azure platform default NSG rules still apply. Public SSH is never opened implicitly.
+The private NSG has no inbound allow rule by default. Add only the ports and sources required by the approved CSK/CCF architecture. Azure platform default NSG rules still apply. The default public NSG allows SSH from `admin_source_cidrs`; review those sources before applying.
 
 Zone-redundant NAT public IPs may not be supported in every region/offer. If deployment policy requires regional zone selection, adapt `modules/network` to an approved zone set before apply.
 

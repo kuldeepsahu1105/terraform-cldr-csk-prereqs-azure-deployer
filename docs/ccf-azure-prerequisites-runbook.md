@@ -113,12 +113,12 @@ will use.
    For an existing deployment using the former `cskdemo-awc-rg` default,
    set `resource_group_name = "cskdemo-awc-rg"` and leave
    `create_resource_group` unchanged before planning. See the
-   [migration warning](../README.md#prefix-driven-naming).
+   [migration warning](README-operational-reference.md#prefix-driven-naming).
 
    Review `admin_source_cidrs`. Set `base_dns_domain` to an owned domain for
    the default application DNS zones, or explicitly provide both zone names.
    Default Route 53 delegation also requires the parent zone name and AWS
-   credentials; see the [delegation configuration](../README.md#prefix-driven-naming).
+   credentials; see the [delegation configuration](README-operational-reference.md#prefix-driven-naming).
    Set `create_parent_dns_delegation = false` if delegation is managed elsewhere.
    Leaving
    `admin_ssh_public_key` empty generates a private PEM in the execution

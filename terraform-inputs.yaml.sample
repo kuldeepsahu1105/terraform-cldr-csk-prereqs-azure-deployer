@@ -1,7 +1,8 @@
 # Alternative input: make plan PREFIX=<prefix> YAML_CONFIG=<file> PLAN_FILE=<new>.tfplan
 # Copy to terraform-inputs.<prefix>.yaml, restrict permissions, and edit.
 # Keys are root Terraform variables; omitted settings retain Terraform defaults.
-prefix: "<PREFIX>"
+# Example deployment prefix; choose and retain your own stable value.
+prefix: "awcdev"
 location: "eastus"
 owner: "platform-team"
 azure_authentication_mode: "azure_cli"
