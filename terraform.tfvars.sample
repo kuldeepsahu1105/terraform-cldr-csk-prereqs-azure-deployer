@@ -86,6 +86,9 @@ public_subnets = {
 ### Set false only when another team owns subnet-to-NSG associations.
 ### Nonempty public_ingress_cidrs still requires a managed public association.
 manage_subnet_nsg_associations = true
+# If private associations are externally managed, set this true before
+# removing the final public ingress CIDR to retain the public NSG association.
+retain_public_nsg_associations = false
 
 enable_nat_gateway = true
 # Optional: add all-protocol, all-port ingress to the public NSG from

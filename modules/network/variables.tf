@@ -64,6 +64,11 @@ variable "manage_nsg_associations" {
   type = bool
 }
 
+variable "retain_public_nsg_associations" {
+  type    = bool
+  default = false
+}
+
 variable "private_inbound_rules" {
   type = list(object({
     name                       = string

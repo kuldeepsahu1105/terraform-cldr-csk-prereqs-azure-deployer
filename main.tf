@@ -64,6 +64,7 @@ module "network" {
   enable_nat_gateway                = var.enable_nat_gateway
   nat_gateway_idle_timeout          = var.nat_gateway_idle_timeout_minutes
   manage_nsg_associations           = var.manage_subnet_nsg_associations
+  retain_public_nsg_associations    = var.retain_public_nsg_associations
   private_inbound_rules             = var.private_inbound_rules
   public_ingress_cidrs              = var.public_ingress_cidrs
   create_azure_bastion_subnet       = var.create_azure_bastion

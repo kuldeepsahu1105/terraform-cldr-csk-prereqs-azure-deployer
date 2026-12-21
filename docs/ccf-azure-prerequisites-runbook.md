@@ -143,7 +143,12 @@ will use.
    Set `manage_subnet_nsg_associations = false` if another team owns those
    subnet associations. Nonempty `public_ingress_cidrs` still makes Terraform
    manage public associations, and a conflicting NSG must be resolved through
-   an explicit ownership decision. Changing that flag from true to false plans
+   an explicit ownership decision. To remove the final public ingress CIDR
+   without managing private associations, set
+   `retain_public_nsg_associations = true`; otherwise `prevent_destroy` blocks
+   the public association's removal. It also blocks normal destruction or
+   replacement, but cannot protect resources whose configuration is removed.
+   Changing the association flag from true to false plans
    to remove private associations already managed in this state. Check current
    associations and coordinate ownership before apply or destroy; external
    changes between plan and apply or destroy are not protected. If the private

@@ -247,6 +247,12 @@ variable "manage_subnet_nsg_associations" {
   default     = true
 }
 
+variable "retain_public_nsg_associations" {
+  type        = bool
+  description = "Manage public subnet NSG associations even when public ingress is empty and other subnet associations are externally managed."
+  default     = false
+}
+
 variable "public_ingress_cidrs" {
   type        = list(string)
   description = "Explicit IPv4/IPv6 CIDRs allowed all IP protocols and ports into public subnets. Empty disables this additional rule."

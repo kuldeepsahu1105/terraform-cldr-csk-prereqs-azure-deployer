@@ -228,11 +228,18 @@ and other network controls still apply. Nonempty ingress CIDRs cause Terraform
 to manage the public NSG associations even when `manage_subnet_nsg_associations = false`;
 the private associations remain unmanaged in that mode. Terraform does not
 silently replace an existing different NSG. A pre-existing association to the
-same NSG must be explicitly imported before Terraform can own it. When both the
-association flag is false and the CIDR list becomes empty, Terraform plans to
-remove its public association; review the plan and coordinate ownership before
-applying or destroying. Changes to externally managed associations require
-separate operator coordination. Azure's association resource cannot protect
+same NSG must be explicitly imported before Terraform can own it. Public
+associations use `prevent_destroy`: when removing the final public ingress CIDR
+with `manage_subnet_nsg_associations = false`, set
+`retain_public_nsg_associations = true` to retain the public association without
+claiming private associations. Otherwise Terraform blocks the plan instead of
+detaching the NSG. Setting `manage_subnet_nsg_associations = true` also retains
+the public association, but additionally manages private associations and may
+require explicit ownership coordination. `prevent_destroy` also blocks normal
+destruction or replacement of a managed public association; explicitly
+coordinate any intentional decommissioning or ownership transfer. It does not
+protect resources after their configuration is removed. Changes to externally
+managed associations require separate operator coordination. Azure's association resource cannot protect
 against an external NSG change between a plan and an apply or destroy; check
 the current association and coordinate exclusive ownership first. Switching
 `manage_subnet_nsg_associations` from true to false also plans to remove any

@@ -174,7 +174,7 @@ resource "azurerm_subnet_network_security_group_association" "private" {
 }
 
 data "azurerm_subnet" "public_association" {
-  for_each = var.manage_nsg_associations || length(var.public_ingress_cidrs) > 0 ? var.public_subnets : {}
+  for_each = var.manage_nsg_associations || var.retain_public_nsg_associations || length(var.public_ingress_cidrs) > 0 ? var.public_subnets : {}
 
   name                 = each.value.existing_id != "" ? try(split("/", each.value.existing_id)[10], "") : azurerm_subnet.public[each.key].name
   virtual_network_name = each.value.existing_id != "" ? try(split("/", each.value.existing_id)[8], "") : azurerm_subnet.public[each.key].virtual_network_name
@@ -182,12 +182,14 @@ data "azurerm_subnet" "public_association" {
 }
 
 resource "azurerm_subnet_network_security_group_association" "public" {
-  for_each = var.manage_nsg_associations || length(var.public_ingress_cidrs) > 0 ? local.public_subnet_ids : {}
+  for_each = var.manage_nsg_associations || var.retain_public_nsg_associations || length(var.public_ingress_cidrs) > 0 ? local.public_subnet_ids : {}
 
   subnet_id                 = each.value
   network_security_group_id = azurerm_network_security_group.public[0].id
 
   lifecycle {
+    prevent_destroy = true
+
     precondition {
       condition = (
         try(trimspace(data.azurerm_subnet.public_association[each.key].network_security_group_id), "") == "" ||

@@ -102,6 +102,20 @@ run "public_ingress_restricts_ipv4_and_ipv6" {
   }
 }
 
+run "no_ingress_leaves_unmanaged_associations_alone" {
+  command = plan
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    manage_nsg_associations = false
+  }
+  assert {
+    condition     = length(azurerm_subnet_network_security_group_association.public) == 0 && length(azurerm_subnet_network_security_group_association.private) == 0
+    error_message = "With no ingress and association management disabled, no subnet association is created."
+  }
+}
+
 run "public_ingress_works_with_unmanaged_associations" {
   command = apply
   module {
@@ -150,17 +164,79 @@ run "public_ingress_rerun_preserves_association" {
   }
 }
 
-run "no_ingress_leaves_unmanaged_associations_alone" {
+run "removing_ingress_retains_only_public_association" {
   command = plan
   module {
     source = "./modules/network"
   }
   variables {
-    manage_nsg_associations = false
+    public_ingress_cidrs           = []
+    manage_nsg_associations        = false
+    retain_public_nsg_associations = true
+    enable_nat_gateway             = false
+  }
+  override_data {
+    target          = data.azurerm_subnet.public_association["public-1"]
+    override_during = plan
+    values = {
+      network_security_group_id = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/networkSecurityGroups/test-awc-public-nsg"
+    }
   }
   assert {
-    condition     = length(azurerm_subnet_network_security_group_association.public) == 0 && length(azurerm_subnet_network_security_group_association.private) == 0
-    error_message = "With no ingress and association management disabled, no subnet association is created."
+    condition = (
+      length(azurerm_subnet_network_security_group_association.public) == 1 &&
+      length(azurerm_subnet_network_security_group_association.private) == 0 &&
+      length([for rule in azurerm_network_security_group.public[0].security_rule : rule if startswith(rule.name, "AllowPublicIngress")]) == 0
+    )
+    error_message = "Removing ingress must retain the managed public association without managing private associations."
+  }
+}
+
+run "apply_ingress_removal_with_retained_association" {
+  command = apply
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    public_ingress_cidrs           = []
+    manage_nsg_associations        = false
+    retain_public_nsg_associations = true
+    enable_nat_gateway             = false
+  }
+  override_data {
+    target          = data.azurerm_subnet.public_association["public-1"]
+    override_during = plan
+    values = {
+      network_security_group_id = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/networkSecurityGroups/test-awc-public-nsg"
+    }
+  }
+}
+
+run "removed_ingress_rerun_retains_public_association" {
+  command = plan
+  module {
+    source = "./modules/network"
+  }
+  variables {
+    public_ingress_cidrs           = []
+    manage_nsg_associations        = false
+    retain_public_nsg_associations = true
+    enable_nat_gateway             = false
+  }
+  override_data {
+    target          = data.azurerm_subnet.public_association["public-1"]
+    override_during = plan
+    values = {
+      network_security_group_id = "/subscriptions/11111111-1111-1111-1111-111111111111/resourceGroups/test-rg/providers/Microsoft.Network/networkSecurityGroups/test-awc-public-nsg"
+    }
+  }
+  assert {
+    condition = (
+      length(azurerm_subnet_network_security_group_association.public) == 1 &&
+      length(azurerm_subnet_network_security_group_association.private) == 0 &&
+      length([for rule in azurerm_network_security_group.public[0].security_rule : rule if startswith(rule.name, "AllowPublicIngress")]) == 0
+    )
+    error_message = "A repeated plan must preserve the public association and keep ingress rules removed."
   }
 }
 
