@@ -88,7 +88,11 @@ resource "azurerm_network_security_group" "private" {
   tags                = var.tags
 
   dynamic "security_rule" {
-    for_each = { for rule in var.private_inbound_rules : rule.name => rule }
+    for_each = {
+      for rule in var.private_inbound_rules : rule.name => merge(rule, {
+        singleton_service_tag = length(rule.source_address_prefixes) == 1 ? can(regex("^[A-Za-z][A-Za-z0-9._-]*$", rule.source_address_prefixes[0])) : false
+      })
+    }
 
     content {
       name                       = security_rule.value.name
@@ -98,7 +102,8 @@ resource "azurerm_network_security_group" "private" {
       protocol                   = security_rule.value.protocol
       source_port_range          = security_rule.value.source_port_range
       destination_port_ranges    = security_rule.value.destination_port_ranges
-      source_address_prefixes    = security_rule.value.source_address_prefixes
+      source_address_prefix      = security_rule.value.singleton_service_tag ? security_rule.value.source_address_prefixes[0] : null
+      source_address_prefixes    = security_rule.value.singleton_service_tag ? null : security_rule.value.source_address_prefixes
       destination_address_prefix = security_rule.value.destination_address_prefix
     }
   }

@@ -304,6 +304,13 @@ the current association and coordinate exclusive ownership first. Switching
 `manage_subnet_nsg_associations` from true to false also plans to remove any
 private associations already owned by this Terraform state.
 
+For private NSG rules, a single service-tag-like source (for example
+`AzureLoadBalancer` or `Storage.WestUS`) is sent to Azure as
+`source_address_prefix`; CIDR lists retain `source_address_prefixes`. Mixed
+tag/CIDR or multi-tag lists are not converted: AzureRM does not support service
+tags in the plural field, so use separate rules. Existing tag-based rules may
+plan an in-place NSG update; review access impact before applying.
+
 ### Deliberate full teardown
 
 The public association guard intentionally blocks an ordinary `terraform

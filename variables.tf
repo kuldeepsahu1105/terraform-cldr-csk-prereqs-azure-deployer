@@ -283,7 +283,7 @@ variable "private_inbound_rules" {
     source_address_prefixes    = list(string)
     destination_address_prefix = optional(string, "*")
   }))
-  description = "Optional explicit inbound rules for the private subnet NSG. Leave [] to add none; populate only with approved ports and source CIDRs."
+  description = "Optional explicit inbound rules for the private subnet NSG. Leave [] to add none; use approved ports and CIDRs or a singleton Azure service tag."
   default     = []
 
   validation {
