@@ -141,10 +141,14 @@ YAML. Planning refuses `terraform.tfvars`, `terraform.tfvars.json`, and
 `*.auto.tfvars[.json]` files; move them out of the root before using YAML.
 Terraform's `TF_VAR_*` environment variables still supply omitted values:
 audit them before planning and use them for secrets. The workflow rejects
-`TF_CLI_ARGS*` overrides. It blocks saved plans that destroy, replace, or
-forget the admin VM, its NIC or public IP, or the public subnet NSG association;
-it permits removal of the dedicated HTTP ASG and its NIC membership. This
-guard does not block all in-place updates or protect direct Terraform commands.
+`TF_CLI_ARGS*` overrides. It blocks planned destruction, replacement or
+forgetting of the admin VM, its NIC or public IP, or the public subnet NSG
+association, including refresh drift that would recreate one of them. It also
+blocks changes or unknowns to the VM's NIC attachment, NIC IP configuration,
+public-IP identity, or subnet NSG association, while permitting removal of the
+dedicated HTTP ASG and its NIC membership. The check is conservative: review
+and resolve blocked or unknown entry-point changes separately. It does not
+block all in-place updates or protect direct Terraform commands.
 Review the entire plan, including effective variable values, before applying.
 YAML is converted using Terraform itself, with no YAML package dependency.
 YAML copies and saved plans may contain sensitive values: protect and do not

@@ -26,35 +26,60 @@ def run(terraform, *arguments, **kwargs):
     )
 
 
+def has_unknown(value):
+    if isinstance(value, dict):
+        return any(has_unknown(item) for item in value.values())
+    if isinstance(value, list):
+        return any(has_unknown(item) for item in value)
+    return value is not None and value is not False
+
+
 def check_saved_plan(document, prefix):
     if not isinstance(document, dict):
         fail("Saved plan is not a JSON object; refusing apply.")
     if document.get("variables", {}).get("prefix", {}).get("value") != prefix:
         fail("Saved plan prefix does not match PREFIX.")
-    changes = document.get("resource_changes")
-    if not isinstance(changes, list):
-        fail("Saved plan has no resource change list; refusing apply.")
-    protected = (
-        "module.admin.azurerm_linux_virtual_machine.admin",
-        "module.admin.azurerm_network_interface.admin",
-        "module.admin.azurerm_public_ip.admin",
-        "module.network.azurerm_subnet_network_security_group_association.public",
-    )
+    protected = {
+        "module.admin.azurerm_linux_virtual_machine.admin": ("network_interface_ids",),
+        "module.admin.azurerm_network_interface.admin": ("ip_configuration",),
+        "module.admin.azurerm_public_ip.admin": (
+            "ip_address", "allocation_method", "sku", "sku_tier",
+            "ip_version", "public_ip_prefix_id", "zones",
+        ),
+        "module.network.azurerm_subnet_network_security_group_association.public": (
+            "subnet_id", "network_security_group_id",
+        ),
+    }
     valid_actions = {"no-op", "create", "read", "update", "delete", "forget"}
-    for resource in changes:
-        if not isinstance(resource, dict):
-            fail("Saved plan has an invalid resource change; refusing apply.")
-        address = resource.get("address")
-        previous = resource.get("previous_address", "")
-        change = resource.get("change")
-        actions = change.get("actions") if isinstance(change, dict) else None
-        if (not isinstance(address, str) or not isinstance(previous, str)
-                or not isinstance(actions, list) or not actions
-                or any(not isinstance(action, str) or action not in valid_actions for action in actions)):
-            fail("Saved plan has an invalid resource action; refusing apply.")
-        if any(addr == item or addr.startswith(item + "[") for addr in (address, previous) for item in protected):
+    for section in ("resource_changes", "resource_drift"):
+        changes = document.get(section, [] if section == "resource_drift" else None)
+        if not isinstance(changes, list):
+            fail(f"Saved plan has an invalid {section} list; refusing apply.")
+        for resource in changes:
+            if not isinstance(resource, dict):
+                fail("Saved plan has an invalid resource change; refusing apply.")
+            address = resource.get("address")
+            previous = resource.get("previous_address", "")
+            change = resource.get("change")
+            actions = change.get("actions") if isinstance(change, dict) else None
+            if (not isinstance(address, str) or not isinstance(previous, str)
+                    or not isinstance(actions, list) or not actions
+                    or any(not isinstance(action, str) or action not in valid_actions for action in actions)):
+                fail("Saved plan has an invalid resource action; refusing apply.")
+            fields = next((fields for name, fields in protected.items()
+                           if any(addr == name or addr.startswith(name + "[") for addr in (address, previous))), None)
+            if fields is None:
+                continue
             if "delete" in actions or "forget" in actions:
-                fail(f"Saved plan would destroy, replace, or forget protected resource {address}.")
+                fail(f"Saved plan has destructive action or drift for protected resource {address}.")
+            if "update" in actions:
+                before, after = change.get("before"), change.get("after")
+                unknown = change.get("after_unknown", {})
+                if not isinstance(before, dict) or not isinstance(after, dict) or not isinstance(unknown, dict):
+                    fail(f"Cannot verify entry-point changes for {address}.")
+                for field in fields:
+                    if field not in before or field not in after or before[field] != after[field] or has_unknown(unknown.get(field)):
+                        fail(f"Saved plan changes or cannot verify {field} for protected resource {address}.")
 
 
 def main():

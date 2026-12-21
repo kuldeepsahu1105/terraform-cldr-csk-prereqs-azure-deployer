@@ -41,7 +41,7 @@ with open(os.environ['TEST_LOG'], 'a', encoding='utf-8') as log:
 if 'workspace' in args:
     print(os.environ.get('TEST_WORKSPACE', 'test'))
 elif 'show' in args:
-    print(json.dumps({{'variables': {{'prefix': {{'value': os.environ.get('TEST_PLAN_PREFIX', 'test')}}}}, 'resource_changes': json.loads(os.environ.get('TEST_CHANGES', '[]'))}}))
+    print(json.dumps({{'variables': {{'prefix': {{'value': os.environ.get('TEST_PLAN_PREFIX', 'test')}}}}, 'resource_changes': json.loads(os.environ.get('TEST_CHANGES', '[]')), 'resource_drift': json.loads(os.environ.get('TEST_DRIFT', '[]'))}}))
 elif 'plan' in args:
     if os.environ.get('TEST_PLAN_FAIL'):
         sys.exit(1)
@@ -186,6 +186,77 @@ elif 'plan' in args:
             {"address": "azurerm_network_interface_application_security_group_association.admin_http[0]", "change": {"actions": ["delete"]}},
             {"address": "module.admin.azurerm_network_interface.admin[0]", "change": {"actions": ["no-op"]}},
         ])
+        self.assertEqual(self.call("apply").returncode, 0)
+
+    def test_apply_blocks_drift_recreation_for_protected_resources(self):
+        self.plan.write_text("mock plan", encoding="utf-8")
+        self.env["YAML_CONFIG"] = ""
+        addresses = (
+            'module.admin.azurerm_linux_virtual_machine.admin[0]',
+            'module.admin.azurerm_network_interface.admin[0]',
+            'module.admin.azurerm_public_ip.admin[0]',
+            'module.network.azurerm_subnet_network_security_group_association.public["public-1"]',
+        )
+        for address in addresses:
+            for moved in (False, True):
+                with self.subTest(address=address, moved=moved):
+                    drift = {"address": "module.admin.moved.example[0]" if moved else address,
+                             "change": {"actions": ["delete"]}}
+                    if moved:
+                        drift["previous_address"] = address
+                    self.env["TEST_DRIFT"] = json.dumps([drift])
+                    self.env["TEST_CHANGES"] = json.dumps([{"address": address, "change": {"actions": ["create"]}}])
+                    self.assertNotEqual(self.call("apply").returncode, 0)
+        self.assertFalse(any("apply" in call for call in self.calls()))
+
+    def test_apply_blocks_attachment_changes_and_unknowns(self):
+        self.plan.write_text("mock plan", encoding="utf-8")
+        self.env["YAML_CONFIG"] = ""
+        cases = (
+            ('module.admin.azurerm_network_interface.admin[0]', "ip_configuration",
+             [{"subnet_id": "subnet", "public_ip_address_id": "pip"}],
+             [{"subnet_id": "subnet", "public_ip_address_id": None}]),
+            ('module.admin.azurerm_linux_virtual_machine.admin[0]', "network_interface_ids", ["nic"], []),
+            ('module.network.azurerm_subnet_network_security_group_association.public["public-1"]',
+             "network_security_group_id", "nsg", "other-nsg"),
+            ('module.admin.azurerm_public_ip.admin[0]', "ip_address", "192.0.2.1", "192.0.2.2"),
+        )
+        for address, field, before, after in cases:
+            values = {}
+            if "public_ip.admin" in address:
+                values = {"ip_address": "192.0.2.1", "allocation_method": "Static",
+                          "sku": "Standard", "sku_tier": "Regional", "ip_version": "IPv4",
+                          "public_ip_prefix_id": None, "zones": []}
+            elif "subnet_network_security_group_association" in address:
+                values = {"subnet_id": "subnet", "network_security_group_id": "nsg"}
+            initial = {**values, field: before}
+            updated = {**values, field: after}
+            base = {"address": address, "change": {"actions": ["update"],
+                    "before": initial, "after": updated}}
+            for section in ("TEST_CHANGES", "TEST_DRIFT"):
+                with self.subTest(address=address, section=section):
+                    self.env[section] = json.dumps([base])
+                    self.assertNotEqual(self.call("apply").returncode, 0)
+                    del self.env[section]
+        self.env["TEST_CHANGES"] = json.dumps([{
+            "address": cases[0][0],
+            "change": {"actions": ["update"], "before": {cases[0][1]: cases[0][2]},
+                       "after": {cases[0][1]: cases[0][2]},
+                       "after_unknown": {cases[0][1]: [{"public_ip_address_id": True}]}},
+        }])
+        self.assertNotEqual(self.call("apply").returncode, 0)
+        self.assertFalse(any("apply" in call for call in self.calls()))
+
+    def test_apply_permits_nic_tag_update_with_unchanged_configuration(self):
+        self.plan.write_text("mock plan", encoding="utf-8")
+        self.env["YAML_CONFIG"] = ""
+        configuration = [{"name": "primary", "subnet_id": "subnet", "public_ip_address_id": "pip"}]
+        self.env["TEST_CHANGES"] = json.dumps([{
+            "address": "module.admin.azurerm_network_interface.admin[0]",
+            "change": {"actions": ["update"], "before": {"ip_configuration": configuration, "tags": {}},
+                       "after": {"ip_configuration": configuration, "tags": {"Owner": "team"}},
+                       "after_unknown": {"ip_configuration": [{"primary": False}]}},
+        }])
         self.assertEqual(self.call("apply").returncode, 0)
 
     def test_apply_rejects_malformed_resource_changes(self):
