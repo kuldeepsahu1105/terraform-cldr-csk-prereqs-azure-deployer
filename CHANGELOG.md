@@ -6,6 +6,8 @@ Notable changes are grouped by date; this repository has no tagged releases yet.
 
 ### Changed
 
+- Admin VM bootstrap installs kubectl from the current stable Kubernetes apt
+  repository; the retired `v1.30` repository's signing key has expired.
 - New deployments default to `<prefix>-awc-prereqs-rg` for the resource
   group. Existing deployments using the former `<prefix>-awc-rg` default
   should explicitly set `resource_group_name` to their existing name before

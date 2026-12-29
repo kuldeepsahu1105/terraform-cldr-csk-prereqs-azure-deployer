@@ -3,7 +3,7 @@ locals {
     ansible_core_version = "2.17.8"
     tofu_version         = "1.6.2"
     oras_version         = "1.2.0"
-    kubectl_minor        = "1.30"
+    kubectl_minor        = "" # empty = current stable, resolved at boot
     clusterctl_version   = "1.9.4"
     kind_version         = "0.26.0"
     yq_version           = "4.44.3"
