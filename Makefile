@@ -11,6 +11,15 @@ PLAN_FILE ?=
 TF ?= terraform
 export PREFIX YAML_CONFIG PLAN_FILE TF
 
+.DEFAULT_GOAL := help
+
+.PHONY: help man
+help:
+	@bash scripts/man.sh
+
+man:
+	@bash scripts/man.sh "$(TOPIC)"
+
 fmt:
 	terraform fmt -recursive
 

@@ -4,8 +4,15 @@ Notable changes are grouped by date; this repository has no tagged releases yet.
 
 ## Unreleased
 
+### Added
+
+- `make help` and `make man [TOPIC=...]`, a man-style operator manual
+  (`docs/MANUAL.md`).
+
 ### Changed
 
+- Admin VM bootstrap retries Ansible Galaxy and, if it stays unavailable,
+  installs the collections from the PyPI `ansible` package.
 - Admin VM bootstrap installs kubectl from the current stable Kubernetes apt
   repository; the retired `v1.30` repository's signing key has expired.
 - New deployments default to `<prefix>-awc-prereqs-rg` for the resource
